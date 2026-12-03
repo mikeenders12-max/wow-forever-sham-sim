@@ -1,0 +1,12 @@
+{
+  "name": "Orc Level 25, Zweihänder (Leveln)",
+  "level": 25,
+  "race": "orc",
+  "weapon": { "min": 45, "max": 68, "speed": 3.4, "twoHand": true, "type": "axe" },
+  "gear": { "str": 22, "agi": 10, "sta": 25, "int": 12 },
+  "talents": { "thunderingStrikes": 5, "mentalDexterity": 3, "elementalWeapons": 3, "improvedLightningShield": 3, "ancestralKnowledge": 2 },
+  "imbue": "rockbiter",
+  "buffs": ["strengthOfEarth2"],
+  "consumables": ["elixirOfLesserAgility"],
+  "pullWithLightningBolt": true
+}

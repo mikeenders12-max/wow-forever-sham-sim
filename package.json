@@ -1,0 +1,19 @@
+{
+  "name": "wow-forever-enh-sim",
+  "version": "0.1.0",
+  "description": "Enhancement-Schamane DPS- und Stat-Weight-Simulator für WoW: Forever (Level 1-60)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "sim": "node src/cli.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}

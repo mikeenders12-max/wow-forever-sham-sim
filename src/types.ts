@@ -1,0 +1,86 @@
+/** Herkunft eines Datenwerts. Jede Zahl in src/data soll eine davon tragen. */
+export type DataStatus =
+  | 'bestätigt' // im Forever-Spiel geprüft (Tooltip, Log)
+  | 'forever-quelle' // von Blizzard/Guides für Forever genannt, aber nicht im Spiel geprüft
+  | 'classic' // Classic-1.12-Wert, für Forever unbestätigt
+  | 'geschätzt'; // Annahme, bitte prüfen
+
+export interface Meta {
+  status: DataStatus;
+  quelle?: string;
+}
+
+export type Race = 'orc' | 'tauren' | 'troll' | 'dwarf' | 'skyborne';
+
+/** Primär- und Sekundärwerte. Prozentwerte in Prozentpunkten (1 = 1 %). */
+export interface Stats {
+  str: number;
+  agi: number;
+  sta: number;
+  int: number;
+  spi: number;
+  ap: number;
+  crit: number; // Nahkampf-Crit %
+  hit: number; // Nahkampf-Hit %
+  spellPower: number;
+  spellCrit: number; // %
+  spellHit: number; // %
+  mp5: number;
+  expertise: number;
+}
+
+export const EMPTY_STATS: Stats = {
+  str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
+  spellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0,
+};
+
+export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
+
+export interface Weapon {
+  min: number;
+  max: number;
+  speed: number; // Sekunden
+  twoHand: boolean;
+  type: WeaponType;
+}
+
+export type Imbue = 'none' | 'rockbiter' | 'flametongue' | 'windfury';
+
+export interface Profile {
+  name?: string;
+  level: number;
+  race: Race;
+  /** Optional: nackte Grundwerte aus dem Spiel (Addon-Export). Überschreibt die geschätzte Tabelle. */
+  baseStats?: Partial<Stats>;
+  weapon: Weapon;
+  /** Summe aller Werte von angelegten Items (ohne Waffenschaden). */
+  gear: Partial<Stats>;
+  talents: Record<string, number>;
+  imbue: Imbue;
+  buffs: string[];
+  consumables: string[];
+  /** Prioritätsliste der Fähigkeiten. Leer = Standardrotation. */
+  rotation?: string[];
+  /** Kampf mit Lightning Bolt aus der Distanz eröffnen (Leveln). */
+  pullWithLightningBolt?: boolean;
+}
+
+export type EncounterKind = 'mob' | 'elite' | 'boss';
+
+export interface Encounter {
+  kind: EncounterKind;
+  targetLevel: number;
+  /** Rüstung; leer = Schätzung nach Level und Typ */
+  targetArmor?: number;
+  /** Lebenspunkte; Kampf endet beim Tod. Leer bei Boss = feste Dauer. */
+  targetHealth?: number;
+  /** Feste Kampfdauer in s (Boss) bzw. Obergrenze */
+  duration: number;
+  /** Stehst du hinter dem Gegner? (kein Parry/Block) */
+  behind: boolean;
+  /** Greift der Gegner dich an? (Lightning Shield, du tankst beim Leveln) */
+  targetAttacksYou: boolean;
+  targetSwingSpeed: number;
+  /** Anteil der Gegner-Angriffe, die dich treffen (nicht ausgewichen/geblockt) */
+  targetHitChance: number;
+}

@@ -1,0 +1,463 @@
+/**
+ * Ereignisbasierte Kampfsimulation für einen Enhancement-Schamanen gegen ein Ziel.
+ */
+import { attackTable, armorReduction, rollAttack, spellHitChance, type AttackTable } from './combat.ts';
+import { estimateArmor } from './data/mobs.ts';
+import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE } from './data/shaman.ts';
+import { Rng } from './rng.ts';
+import { computeStats, rankAt, type CharStats } from './stats.ts';
+import type { Encounter, Profile } from './types.ts';
+
+export type AbilityId =
+  | 'rageOfTheFarseer' | 'bloodFury' | 'berserking' | 'stormstrike' | 'earthShockSS'
+  | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'fireNova';
+
+export const ALL_ABILITIES: AbilityId[] = [
+  'rageOfTheFarseer', 'bloodFury', 'berserking', 'stormstrike', 'earthShockSS',
+  'earthShock', 'flameShock', 'lightningShield', 'searingTotem', 'fireNova',
+];
+
+export const DEFAULT_ROTATION: AbilityId[] = [
+  'rageOfTheFarseer', 'bloodFury', 'berserking', 'stormstrike', 'lightningShield',
+  'earthShockSS', 'flameShock', 'searingTotem', 'fireNova', 'earthShock',
+];
+
+export interface SourceStats {
+  damage: number;
+  count: number;
+  crits: number;
+  misses: number;
+}
+
+export interface FightResult {
+  damage: number;
+  duration: number;
+  dps: number;
+  killed: boolean;
+  bySource: Record<string, SourceStats>;
+  manaEnd: number;
+  manaMin: number;
+}
+
+/** Welche Fähigkeiten gibt es auf diesem Level mit diesen Talenten und dieser Rasse? */
+export function availableAbilities(profile: Profile, enc?: Encounter): AbilityId[] {
+  const lvl = profile.level;
+  const tal = (id: string) => profile.talents[id] ?? 0;
+  const out: AbilityId[] = [];
+  if (tal('rageOfTheFarseer') > 0) out.push('rageOfTheFarseer');
+  if (profile.race === 'orc') out.push('bloodFury');
+  if (profile.race === 'troll') out.push('berserking');
+  if (tal('stormstrike') > 0) out.push('stormstrike', 'earthShockSS');
+  if (rankAt(SPELLS.earthShock.ranks, lvl)) out.push('earthShock');
+  if (rankAt(SPELLS.flameShock.ranks, lvl)) out.push('flameShock');
+  if (rankAt(SPELLS.lightningShield.ranks, lvl) && (!enc || enc.targetAttacksYou)) out.push('lightningShield');
+  if (rankAt(SPELLS.searingTotem.ranks, lvl)) out.push('searingTotem');
+  if (rankAt(SPELLS.fireNova.ranks, lvl) && rankAt(SPELLS.searingTotem.ranks, lvl)) out.push('fireNova');
+  return out;
+}
+
+class Fight {
+  t = 0;
+  dealt = 0;
+  hp: number;
+  readonly s: CharStats;
+  readonly rng: Rng;
+  readonly armorMult: number;
+  readonly tal: (id: string) => number;
+  readonly rotation: AbilityId[];
+
+  mana: number;
+  manaMin: number;
+  lastSpend = -10;
+  nextSwing = 0;
+  mobNextSwing = 0.5;
+  gcdUntil = 0;
+  cd: Record<string, number> = {};
+  flurryCharges = 0;
+  lsCharges = 0;
+  ssBuffUntil = -1;
+  edUntil = -1;
+  rofUntil = -1;
+  bloodFuryUntil = -1;
+  berserkUntil = -1;
+  dot = { until: -1, nextTick: Infinity, tick: 0 };
+  totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
+  sources: Record<string, SourceStats> = {};
+
+  readonly p: Profile;
+  readonly enc: Encounter;
+
+  constructor(p: Profile, enc: Encounter, seed: number, stats?: CharStats) {
+    this.p = p;
+    this.enc = enc;
+    this.s = stats ?? computeStats(p).stats;
+    this.rng = new Rng(seed);
+    this.tal = (id: string) => p.talents[id] ?? 0;
+    const armor = enc.targetArmor ?? estimateArmor(enc.targetLevel, enc.kind);
+    this.armorMult = 1 - armorReduction(armor, p.level);
+    this.hp = enc.targetHealth ?? Infinity;
+    this.mana = this.s.maxMana;
+    this.manaMin = this.mana;
+    const avail = new Set(availableAbilities(p, enc));
+    this.rotation = ((p.rotation as AbilityId[] | undefined) ?? DEFAULT_ROTATION).filter((a) => avail.has(a));
+  }
+
+  // ------------------------------------------------------------ Hilfen
+  src(name: string): SourceStats {
+    return (this.sources[name] ??= { damage: 0, count: 0, crits: 0, misses: 0 });
+  }
+
+  deal(name: string, amount: number, crit = false) {
+    const st = this.src(name);
+    st.damage += amount;
+    st.count++;
+    if (crit) st.crits++;
+    this.dealt += amount;
+    this.hp -= amount;
+  }
+
+  miss(name: string) {
+    const st = this.src(name);
+    st.count++;
+    st.misses++;
+  }
+
+  alive() {
+    return this.hp > 0;
+  }
+
+  ap(): number {
+    let ap = this.s.ap;
+    if (this.t < this.bloodFuryUntil) ap += this.s.baseAp * RACIALS.bloodFury.baseApPct;
+    return ap;
+  }
+
+  meleeCrit(): number {
+    let c = this.s.meleeCrit;
+    if (this.t < this.edUntil) c += TE.elementalDevastationPerRank * this.tal('elementalDevastation');
+    return c;
+  }
+
+  hasteMult(withFlurry: boolean): number {
+    let h = 1;
+    if (withFlurry) h *= 1 + TE.flurryPerRank * this.tal('flurry');
+    if (this.t < this.rofUntil) h *= 1 + SPELLS.rageOfTheFarseer.haste;
+    if (this.t < this.berserkUntil) h *= 1 + RACIALS.berserking.haste;
+    return h;
+  }
+
+  table(white: boolean): AttackTable {
+    return attackTable({
+      attackerLevel: this.p.level,
+      targetLevel: this.enc.targetLevel,
+      hitPct: this.s.meleeHit,
+      critPct: this.meleeCrit(),
+      expertise: this.s.expertise,
+      behind: this.enc.behind,
+      white,
+    });
+  }
+
+  remainingEstimate(): number {
+    if (this.enc.targetHealth === undefined) return this.enc.duration - this.t;
+    if (this.t < 2 || this.dealt <= 0) return this.enc.duration;
+    return Math.min(this.enc.duration - this.t, this.hp / (this.dealt / this.t));
+  }
+
+  spend(cost: number): boolean {
+    if (this.mana < cost) return false;
+    this.mana -= cost;
+    if (cost > 0) this.lastSpend = this.t;
+    if (this.mana < this.manaMin) this.manaMin = this.mana;
+    return true;
+  }
+
+  regen(dt: number) {
+    if (dt <= 0) return;
+    let rate = this.s.mp5 / 5;
+    if (this.t - this.lastSpend >= 5) rate += this.s.spiritRegen;
+    this.mana = Math.min(this.s.maxMana, this.mana + rate * dt);
+  }
+
+  // ------------------------------------------------------------ Nahkampf
+  weaponHit(name: string, white: boolean, extraAp: number, canProcWf: boolean) {
+    const w = this.p.weapon;
+    const t = this.table(white);
+    const res = rollAttack(t, this.rng.next(), white, this.rng.next());
+    if (res === 'miss' || res === 'dodge' || res === 'parry') {
+      this.miss(name);
+      return res;
+    }
+    let dmg = this.rng.range(w.min, w.max) + this.s.weaponBonusDamage + ((this.ap() + extraAp) / 14) * w.speed;
+    dmg *= 1 + C.weaponMasteryBaseline;
+    if (res === 'glance') dmg *= t.glanceFactor;
+    if (res === 'crit') dmg *= C.meleeCritMultiplier;
+    dmg *= this.armorMult;
+    this.deal(name, dmg, res === 'crit');
+
+    if (res === 'crit' && this.tal('flurry') > 0) this.flurryCharges = TE.flurryCharges;
+    if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0, false);
+    const wf = this.s.windfury;
+    if (canProcWf && wf.source !== 'none' && this.rng.chance(wf.chance)) {
+      for (let i = 0; i < 1; i++) this.weaponHit('Windfury', false, wf.ap, false);
+      // Extra-Angriffe setzen den Schwungtimer zurück (Classic-Verhalten)
+      this.nextSwing = this.t + this.swingInterval();
+    }
+    return res;
+  }
+
+  swingInterval(): number {
+    const useFlurry = this.flurryCharges > 0;
+    if (useFlurry) this.flurryCharges--;
+    return this.p.weapon.speed / this.hasteMult(useFlurry);
+  }
+
+  autoAttack() {
+    this.weaponHit('Nahkampf', true, 0, true);
+    this.nextSwing = this.t + this.swingInterval();
+  }
+
+  // ------------------------------------------------------------ Zauber
+  /** Zauberschaden mit Trefferwurf; gibt true bei Treffer zurück. */
+  spellDamage(name: string, min: number, max: number, coeff: number, canCrit: boolean, mult = 1): boolean {
+    const hit = spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit);
+    if (!this.rng.chance(hit)) {
+      this.miss(name);
+      return false;
+    }
+    let dmg = (this.rng.range(min, max) + coeff * this.s.spellPower) * mult;
+    const crit = canCrit && this.rng.chance(this.s.spellCrit / 100);
+    if (crit) {
+      dmg *= C.spellCritMultiplier;
+      if (this.tal('elementalDevastation') > 0) this.edUntil = this.t + TE.elementalDevastationDuration;
+    }
+    this.deal(name, dmg, crit);
+    return true;
+  }
+
+  shockCost(base: number): number {
+    return base * (1 - (this.tal('shamanisticFocus') > 0 ? TE.shamanisticFocusManaReduction : 0));
+  }
+
+  // ------------------------------------------------------------ Rotation
+  tryAbility(id: AbilityId): boolean {
+    const t = this.t;
+    const ready = (k: string) => (this.cd[k] ?? 0) <= t;
+    const lvl = this.p.level;
+    switch (id) {
+      case 'rageOfTheFarseer': {
+        if (!ready(id)) return false;
+        this.rofUntil = t + SPELLS.rageOfTheFarseer.duration;
+        this.cd[id] = t + SPELLS.rageOfTheFarseer.cooldown;
+        return true;
+      }
+      case 'bloodFury': {
+        if (!ready(id)) return false;
+        this.bloodFuryUntil = t + RACIALS.bloodFury.duration;
+        this.cd[id] = t + RACIALS.bloodFury.cooldown;
+        return true;
+      }
+      case 'berserking': {
+        if (!ready(id)) return false;
+        this.berserkUntil = t + RACIALS.berserking.duration;
+        this.cd[id] = t + RACIALS.berserking.cooldown;
+        return true;
+      }
+      case 'stormstrike': {
+        if (this.gcdUntil > t || !ready(id)) return false;
+        if (!this.spend(this.s.baseMana * SPELLS.stormstrike.manaPctOfBase)) return false;
+        const res = this.weaponHit('Stormstrike', false, 0, true);
+        if (res !== 'miss' && res !== 'dodge' && res !== 'parry') this.ssBuffUntil = t + SPELLS.stormstrike.buffDuration;
+        this.cd[id] = t + SPELLS.stormstrike.cooldown;
+        this.gcdUntil = t + C.gcd;
+        return true;
+      }
+      case 'earthShockSS':
+      case 'earthShock': {
+        if (id === 'earthShockSS' && this.ssBuffUntil <= t) return false;
+        if (this.gcdUntil > t || !ready('shock')) return false;
+        const r = rankAt(SPELLS.earthShock.ranks, lvl)!;
+        if (!this.spend(this.shockCost(r.mana))) return false;
+        let mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        if (this.ssBuffUntil > t) {
+          mult *= 1 + SPELLS.stormstrike.buffBonus;
+          this.ssBuffUntil = -1;
+        }
+        this.spellDamage('Earth Shock', r.min, r.max, SPELLS.earthShock.coeff, true, mult);
+        this.cd.shock = t + C.shockCooldown;
+        this.gcdUntil = t + C.gcd;
+        return true;
+      }
+      case 'flameShock': {
+        if (this.gcdUntil > t || !ready('shock') || this.dot.until > t) return false;
+        if (this.remainingEstimate() < 6) return false;
+        const r = rankAt(SPELLS.flameShock.ranks, lvl)!;
+        if (!this.spend(this.shockCost(r.mana))) return false;
+        const mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult)) {
+          const fs = SPELLS.flameShock;
+          const interval = fs.dotDuration / fs.dotTicks;
+          this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spellPower) / fs.dotTicks) * mult };
+        }
+        this.cd.shock = t + C.shockCooldown;
+        this.gcdUntil = t + C.gcd;
+        return true;
+      }
+      case 'lightningShield': {
+        if (this.gcdUntil > t || this.lsCharges > 0) return false;
+        const r = rankAt(SPELLS.lightningShield.ranks, lvl)!;
+        if (!this.spend(this.shockCost(r.mana))) return false;
+        this.lsCharges = SPELLS.lightningShield.charges;
+        this.gcdUntil = t + C.gcd;
+        return true;
+      }
+      case 'searingTotem': {
+        if (this.gcdUntil > t || this.totem.until > t) return false;
+        if (this.remainingEstimate() < 8) return false;
+        const r = rankAt(SPELLS.searingTotem.ranks, lvl)!;
+        if (!this.spend(r.mana)) return false;
+        this.totem = { until: t + r.duration, nextTick: t + 0.5, min: r.min, max: r.max };
+        this.gcdUntil = t + C.totemGcd;
+        return true;
+      }
+      case 'fireNova': {
+        if (this.gcdUntil > t || !ready(id) || this.totem.until <= t) return false;
+        const r = rankAt(SPELLS.fireNova.ranks, lvl)!;
+        if (!this.spend(r.mana)) return false;
+        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult);
+        this.cd[id] = t + SPELLS.fireNova.cooldown;
+        this.gcdUntil = t + C.gcd;
+        return true;
+      }
+    }
+  }
+
+  act() {
+    // Mehrere Aktionen pro Zeitpunkt möglich (z. B. Cooldown ohne GCD + Stormstrike)
+    for (let guard = 0; guard < 5; guard++) {
+      let did = false;
+      for (const id of this.rotation) {
+        if (this.tryAbility(id)) { did = true; break; }
+      }
+      if (!did) return;
+    }
+  }
+
+  nextDecision(): number {
+    if (this.gcdUntil > this.t) return this.gcdUntil;
+    let n = Infinity;
+    for (const v of Object.values(this.cd)) if (v > this.t && v < n) n = v;
+    // Mana-Engpass: alle 0,5 s neu prüfen
+    return Math.min(n, this.t + 0.5);
+  }
+
+  pull() {
+    const r = rankAt(SPELLS.lightningBolt.ranks, this.p.level);
+    if (!r) return;
+    if (!this.spend(r.mana)) return;
+    this.t = r.cast;
+    this.spellDamage('Lightning Bolt (Pull)', r.min, r.max, r.cast / 3.5, true, 1 + TE.concussionPerRank * this.tal('concussion'));
+    this.nextSwing = this.t;
+    this.mobNextSwing = this.t + 0.5;
+  }
+
+  run(): FightResult {
+    if (this.p.pullWithLightningBolt) this.pull();
+    const end = this.enc.duration;
+    while (this.t < end && this.alive()) {
+      this.act();
+      const next = Math.min(
+        this.nextSwing,
+        this.enc.targetAttacksYou ? this.mobNextSwing : Infinity,
+        this.dot.until > this.t ? this.dot.nextTick : Infinity,
+        this.totem.until > this.t ? this.totem.nextTick : Infinity,
+        this.nextDecision(),
+        end,
+      );
+      this.regen(next - this.t);
+      this.t = next;
+      if (this.t >= end) break;
+
+      if (this.t >= this.nextSwing) this.autoAttack();
+      if (!this.alive()) break;
+      if (this.enc.targetAttacksYou && this.t >= this.mobNextSwing) {
+        this.mobNextSwing = this.t + this.enc.targetSwingSpeed;
+        if (this.lsCharges > 0 && this.rng.chance(this.enc.targetHitChance)) {
+          this.lsCharges--;
+          const r = rankAt(SPELLS.lightningShield.ranks, this.p.level)!;
+          const mult = 1 + TE.improvedLightningShieldPerRank * this.tal('improvedLightningShield');
+          this.spellDamage('Lightning Shield', r.dmg, r.dmg, SPELLS.lightningShield.coeff, false, mult);
+        }
+      }
+      if (this.dot.until >= this.t && this.t >= this.dot.nextTick) {
+        this.deal('Flame Shock (DoT)', this.dot.tick);
+        this.dot.nextTick += SPELLS.flameShock.dotDuration / SPELLS.flameShock.dotTicks;
+      }
+      if (this.totem.until > this.t && this.t >= this.totem.nextTick) {
+        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult);
+        this.totem.nextTick += SPELLS.searingTotem.interval;
+      }
+    }
+    const duration = Math.max(this.t, 0.001);
+    const killed = !this.alive();
+    // Overkill abziehen, damit DPS bei Mobs nicht überschätzt wird
+    const damage = killed && this.enc.targetHealth !== undefined ? this.enc.targetHealth : this.dealt;
+    return { damage, duration, dps: damage / duration, killed, bySource: this.sources, manaEnd: this.mana, manaMin: this.manaMin };
+  }
+}
+
+export function simulateOnce(profile: Profile, enc: Encounter, seed: number, stats?: CharStats): FightResult {
+  return new Fight(profile, enc, seed, stats).run();
+}
+
+export interface SimSummary {
+  iterations: number;
+  dps: number;
+  dpsStdErr: number;
+  avgDuration: number;
+  killRate: number;
+  bySource: Record<string, SourceStats>;
+  manaMinAvg: number;
+  warnings: string[];
+  stats: CharStats;
+}
+
+export function simulate(profile: Profile, enc: Encounter, iterations = 2000, seed = 1): SimSummary {
+  const { stats, warnings } = computeStats(profile);
+  let sum = 0;
+  let sumSq = 0;
+  let dur = 0;
+  let kills = 0;
+  let manaMin = 0;
+  const agg: Record<string, SourceStats> = {};
+  for (let i = 0; i < iterations; i++) {
+    const r = simulateOnce(profile, enc, seed + i * 7919, stats);
+    sum += r.dps;
+    sumSq += r.dps * r.dps;
+    dur += r.duration;
+    if (r.killed) kills++;
+    manaMin += r.manaMin;
+    for (const [k, v] of Object.entries(r.bySource)) {
+      const a = (agg[k] ??= { damage: 0, count: 0, crits: 0, misses: 0 });
+      a.damage += v.damage / iterations;
+      a.count += v.count / iterations;
+      a.crits += v.crits / iterations;
+      a.misses += v.misses / iterations;
+    }
+  }
+  const mean = sum / iterations;
+  const variance = Math.max(0, sumSq / iterations - mean * mean);
+  return {
+    iterations,
+    dps: mean,
+    dpsStdErr: Math.sqrt(variance / iterations),
+    avgDuration: dur / iterations,
+    killRate: kills / iterations,
+    bySource: agg,
+    manaMinAvg: manaMin / iterations,
+    warnings,
+    stats,
+  };
+}

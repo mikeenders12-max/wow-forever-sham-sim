@@ -1,3 +1,69 @@
 # WoW: Forever – Enhancement-Schamane Sim
 
-DPS- und Stat-Weight-Simulator für Enhancement-Schamanen in WoW: Forever (Level 1-60).
+DPS- und Stat-Weight-Simulator für Enhancement-Schamanen in **World of Warcraft: Forever**,
+für **jedes Level von 1 bis 60** und gegen **normale Mobs, Elites, Dungeon- und Raidbosse**.
+
+Plan und Fahrplan: siehe Projekt-Dokument „Enhancement-Sim für WoW: Forever – Plan“.
+
+## Stand (MVP)
+
+- Ereignisbasierte Simulation: Schwungtimer, GCD (Totems 1,0 s), Shared Shock Cooldown, Procs, DoTs, Mana inkl. 5-Sekunden-Regel
+- Forever-Änderungen: Stormstrike (8 s CD, +20 % auf nächsten Earth Shock), Mental Dexterity (AP aus Int),
+  Rage of the Farseer, Fire Nova am Feuertotem, Windfury Totem als Gruppenbuff, Imbues stapeln mit Wetzsteinen
+- Level-Skalierung: Grundwerte, Spellränge, Rockbiter-Skalierung, Talentpunkte und Meilensteine (11/16/21/31)
+- Gegner: Level, Rüstung und Lebenspunkte frei oder geschätzt; Kampf endet beim Tod des Mobs (DPS = Zeit bis zum Kill)
+- Leveln-Realismus: Pull mit Lightning Bolt, du tankst den Mob (Parry von vorne, Lightning Shield wird ausgelöst)
+- Stat Weights mit gemeinsamen Zufallszahlen (wenig Rauschen)
+- Rotationsoptimierer über alle sinnvollen Prioritätslisten der gelernten Fähigkeiten
+- Addon `EnhSimExport` + Import: Level, Rasse, Grundwerte, Gear-Werte, Waffe, Talente und alle Spell-Tooltips
+
+## Benutzung
+
+Benötigt Node.js ≥ 22.18 (führt TypeScript direkt aus, keine Abhängigkeiten zur Laufzeit).
+
+```bash
+node src/cli.ts profiles/orc-lvl25-2h.json                       # DPS gegen gleichstufigen Mob
+node src/cli.ts profiles/orc-lvl40-2h.json --gegner elite --diff 2 --weights
+node src/cli.ts profiles/orc-lvl60-raid.json --gegner raidboss --weights --optimize
+node src/cli.ts --import export.txt > profiles/mein-schamane.json  # Addon-Export übernehmen
+npm test
+```
+
+## Daten aus dem Spiel holen
+
+1. Ordner `addon/EnhSimExport` nach `World of Warcraft/_classic_.../Interface/AddOns/` kopieren
+   (falls das Addon als „veraltet“ gilt: Interface-Nummer in der `.toc` anpassen).
+2. Im Spiel **ohne Buffs, Elixiere und Imbue** `/enhexport` eingeben, Text mit Strg+A, Strg+C kopieren, in `export.txt` speichern.
+3. `node src/cli.ts --import export.txt > profiles/mein-schamane.json`
+
+Optional zum Kalibrieren der Formeln: `/combatlog` einschalten, ein paar Kämpfe machen, `Logs/WoWCombatLog.txt` bereitstellen.
+
+## Datenqualität
+
+Alle Spielwerte stehen in `src/data/`. Jeder Eintrag hat einen Status:
+
+| Status | Bedeutung |
+|---|---|
+| `bestätigt` | im Forever-Spiel geprüft |
+| `forever-quelle` | von Blizzard/Guides für Forever genannt |
+| `classic` | Classic-1.12-Wert, für Forever unbestätigt |
+| `geschätzt` | Annahme, bitte prüfen |
+
+Viele Zahlen sind noch `classic` oder `geschätzt`. Mit dem Addon-Export (Spell-Tooltips) werden sie Stück für Stück ersetzt.
+
+## Struktur
+
+```
+src/data/      Spells, Talente, Imbues, Buffs, Consumables, Mob-Schätzungen
+src/combat.ts  Treffertabelle, Rüstung, Zaubertreffer
+src/stats.ts   Charakterwerte aus Level, Rasse, Gear, Buffs, Talenten
+src/sim.ts     Kampfsimulation und Rotation
+src/weights.ts Stat Weights
+src/optimize.ts Rotationsoptimierer
+src/import.ts  Addon-Export -> Profil
+addon/         WoW-Addon EnhSimExport
+```
+
+## Nächste Schritte
+
+Web-Oberfläche (Web Worker), Maelstrom Weapon / Lightning-Bolt-Weaving, Itemdatenbank, Upgrade-Planer nach Quests (wie GearQuest), Kalibrierung mit Kampflogs.
