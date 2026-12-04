@@ -200,7 +200,9 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       meleeCrit, meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
       spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'), spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
-      spiritRegen: (spi / 5 + 17) / 2,
+      spiritRegen: C.regenModel === 'sqrtInt'
+        ? Math.sqrt(int) * spi * C.sqrtIntK
+        : ((spi / 5 + 17) / 2) * C.classicScale,
       weaponBonusDamage, windfury, flametonguePerHit, manaPotion,
     },
   };

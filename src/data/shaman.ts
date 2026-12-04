@@ -47,6 +47,16 @@ export const COMBAT_CONSTANTS = {
    * Export Level 52 zeigt 245-304 = Waffe 117-176 + AP/14*3,2 exakt, Faktor 1,0 (bestätigt).
    */
   weaponMasteryBaseline: 0,
+  /**
+   * Mana-Regeneration pro Sekunde außerhalb der 5-Sekunden-Regel.
+   * Export Level 52 (Spi 143, Int 167): GetManaRegen = 24,126/s, beim Zaubern 12,06 (Mindfulness 50 %).
+   * Zwei Modelle passen auf diesen einen Punkt; ein zweiter Export mit anderem Spi/Int entscheidet:
+   *  - 'classic': (Spi/5 + 17)/2 × classicScale  (Classic-Form, um 5,8 % angepasst)
+   *  - 'sqrtInt':  sqrt(Int) × Spi × sqrtIntK     (TBC-Form, Int zählt mit)
+   */
+  regenModel: 'classic' as 'classic' | 'sqrtInt',
+  classicScale: 24.126 / ((143 / 5 + 17) / 2),
+  sqrtIntK: 24.126 / (Math.sqrt(167) * 143),
   shockCooldown: 6,
   gcd: 1.5,
   totemGcd: 1.0, // Forever: 1,0 s (Blizzard Class Deep Dive)
