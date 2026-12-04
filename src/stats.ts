@@ -25,6 +25,8 @@ export interface CharStats {
   spiritRegen: number;
   weaponBonusDamage: number;
   windfury: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number };
+  /** Bester mitgenommener Manatrank (oder undefined) */
+  manaPotion?: { min: number; max: number };
   flametonguePerHit: number;
 }
 
@@ -128,7 +130,9 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
   let mult = 1;
   let weaponBonusDamage = 0;
   let wfTotem = false;
+  let manaPotion: { min: number; max: number } | undefined;
   for (const d of defs) {
+    if (d.manaPotion && (!manaPotion || d.manaPotion.max > manaPotion.max)) manaPotion = d.manaPotion;
     sum(d.stats);
     if (d.statMultiplier) mult *= d.statMultiplier;
     if (d.weaponDamage) weaponBonusDamage = Math.max(weaponBonusDamage, d.weaponDamage); // nur ein Stein gleichzeitig
@@ -187,7 +191,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       spellPower: add.spellPower, spellCrit, spellHit: add.spellHit,
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: (spi / 5 + 17) / 2,
-      weaponBonusDamage, windfury, flametonguePerHit,
+      weaponBonusDamage, windfury, flametonguePerHit, manaPotion,
     },
   };
 }

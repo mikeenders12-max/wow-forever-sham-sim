@@ -333,7 +333,20 @@ class Fight {
     }
   }
 
+  /** Manatrank (ohne GCD), sobald er nicht überfüllen würde */
+  usePotion() {
+    const pot = this.s.manaPotion;
+    if (!pot || (this.cd.potion ?? 0) > this.t) return;
+    if (this.mana > this.s.maxMana - pot.max) return;
+    const gain = this.rng.range(pot.min, pot.max);
+    this.mana = Math.min(this.s.maxMana, this.mana + gain);
+    this.cd.potion = this.t + 120;
+    const st = this.src('Manatrank (Mana)');
+    st.count++;
+  }
+
   act() {
+    this.usePotion();
     // Mehrere Aktionen pro Zeitpunkt möglich (z. B. Cooldown ohne GCD + Stormstrike)
     for (let guard = 0; guard < 5; guard++) {
       let did = false;

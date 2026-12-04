@@ -13,6 +13,8 @@ export interface BuffDef {
   /** Bonus-Schaden pro Waffentreffer (Wetzsteine/Gewichtssteine) */
   weaponDamage?: number;
   special?: 'windfuryTotem';
+  /** Manatrank: stellt min-max Mana wieder her, 2 min Cooldown */
+  manaPotion?: { min: number; max: number };
   meta: Meta;
 }
 
@@ -25,6 +27,11 @@ export const BUFFS: Record<string, BuffDef> = {
   strengthOfEarth5: { name: 'Strength of Earth Totem R5', minLevel: 60, stats: { str: 77 }, meta: { status: 'classic' } },
   graceOfAir1: { name: 'Grace of Air Totem R1', minLevel: 42, stats: { agi: 43 }, meta: { status: 'classic' } },
   graceOfAir3: { name: 'Grace of Air Totem R3', minLevel: 60, stats: { agi: 77 }, meta: { status: 'classic' } },
+  manaSpring1: { name: 'Mana Spring Totem R1', minLevel: 26, stats: { mp5: 10 }, meta: { status: 'classic' } },
+  manaSpring2: { name: 'Mana Spring Totem R2', minLevel: 36, stats: { mp5: 15 }, meta: { status: 'classic' } },
+  manaSpring3: { name: 'Mana Spring Totem R3', minLevel: 46, stats: { mp5: 20 }, meta: { status: 'classic' } },
+  manaSpring4: { name: 'Mana Spring Totem R4', minLevel: 56, stats: { mp5: 25 }, meta: { status: 'classic' } },
+  blessingOfWisdom: { name: 'Blessing of Wisdom R6', minLevel: 60, stats: { mp5: 33 }, meta: { status: 'classic' } },
   windfuryTotem: { name: 'Windfury Totem (Gruppenbuff)', minLevel: 32, special: 'windfuryTotem', meta: { status: 'forever-quelle', quelle: 'Forever: Gruppenbuff, nicht mit Windfury Weapon oder Grace of Air kombinierbar' } },
 
   // Andere Klassen
@@ -57,6 +64,12 @@ export const CONSUMABLES: Record<string, BuffDef> = {
   scrollOfAgility2: { name: 'Scroll of Agility II', minLevel: 15, stats: { agi: 9 }, meta: { status: 'classic' } },
   smokedDesertDumplings: { name: 'Smoked Desert Dumplings', minLevel: 45, stats: { str: 20 }, meta: { status: 'classic' } },
   roastedKodo: { name: 'Roasted Kodo Meat (Agi-Food)', minLevel: 10, stats: { agi: 4 }, meta: { status: 'geschätzt' } },
+  minorManaPotion: { name: 'Minor Mana Potion', minLevel: 5, manaPotion: { min: 140, max: 180 }, meta: { status: 'classic' } },
+  lesserManaPotion: { name: 'Lesser Mana Potion', minLevel: 14, manaPotion: { min: 280, max: 360 }, meta: { status: 'classic' } },
+  manaPotion: { name: 'Mana Potion', minLevel: 22, manaPotion: { min: 455, max: 585 }, meta: { status: 'classic' } },
+  greaterManaPotion: { name: 'Greater Mana Potion', minLevel: 31, manaPotion: { min: 700, max: 900 }, meta: { status: 'classic' } },
+  superiorManaPotion: { name: 'Superior Mana Potion', minLevel: 41, manaPotion: { min: 900, max: 1500 }, meta: { status: 'classic' } },
+  majorManaPotion: { name: 'Major Mana Potion', minLevel: 49, manaPotion: { min: 1350, max: 2250 }, meta: { status: 'classic' } },
   // Wetzsteine stapeln in Forever mit Imbues (Blizzard Class Deep Dive)
   roughSharpeningStone: { name: 'Rough Sharpening/Weightstone', minLevel: 1, weaponDamage: 2, meta: { status: 'classic' } },
   coarseSharpeningStone: { name: 'Coarse Sharpening/Weightstone', minLevel: 15, weaponDamage: 3, meta: { status: 'classic' } },
