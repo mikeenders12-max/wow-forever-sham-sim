@@ -350,7 +350,6 @@ end
 -- Dungeon-Fenster ----------------------------------------------------------------
 
 local win, selected
-local rows, instButtons = {}, {}
 
 local function lootItem(id)
   local d = EnhSimLoot and EnhSimLoot.items[id]
@@ -399,170 +398,462 @@ local function qualityHex(q)
   return (c and c.hex) or "|cffffffff"
 end
 
-local function row(i)
-  local r = rows[i]
-  if r then return r end
-  r = CreateFrame("Button", nil, win.content)
-  r:SetSize(470, 22)
+local function qualityRGB(q)
+  local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+  if c then return c.r, c.g, c.b end
+  return 0.6, 0.6, 0.6
+end
+
+local SLOT_LABEL = {
+  head = "Kopf", neck = "Hals", shoulder = "Schultern", back = "Rücken", chest = "Brust", wrist = "Handgelenke", hands = "Hände",
+  waist = "Taille", legs = "Beine", feet = "Füße", finger = "Ring", trinket = "Schmuck", twoHand = "Zweihand", oneHand = "Einhand",
+  mainHand = "Waffenhand", offHand = "Nebenhand", shield = "Schild", heldInOffHand = "Schildhand", relic = "Totem",
+}
+-- Gruppen für die Übersicht „Beste Upgrades je Slot“
+local SLOT_GROUP = {
+  head = "Kopf", neck = "Hals", shoulder = "Schultern", back = "Rücken", chest = "Brust", wrist = "Handgelenke", hands = "Hände",
+  waist = "Taille", legs = "Beine", feet = "Füße", finger = "Ringe", trinket = "Schmuck", twoHand = "Waffe", oneHand = "Waffe",
+  mainHand = "Waffe", shield = "Schildhand", heldInOffHand = "Schildhand", relic = "Totem",
+}
+local GROUP_ORDER = { "Waffe", "Kopf", "Hals", "Schultern", "Rücken", "Brust", "Handgelenke", "Hände", "Taille", "Beine", "Füße", "Ringe", "Schmuck", "Schildhand", "Totem" }
+local GROUP_SLOTS = { Waffe = { 16 }, Kopf = { 1 }, Hals = { 2 }, Schultern = { 3 }, ["Rücken"] = { 15 }, Brust = { 5 }, Handgelenke = { 9 }, ["Hände"] = { 10 }, Taille = { 6 }, Beine = { 7 }, ["Füße"] = { 8 }, Ringe = { 11, 12 }, Schmuck = { 13, 14 }, Schildhand = { 17 }, Totem = { 18 } }
+
+local STAT_SHORT = { str = "Stä", agi = "Bew", sta = "Aus", int = "Int", spi = "Wil", ap = "AP", crit = "% Krit", hit = "% Hit", spellPower = "ZM", natureSpellPower = "Natur", fireSpellPower = "Feuer", mp5 = "mp5", haste = "% Tempo", expertise = "Exp", spellCrit = "% ZKrit", spellHit = "% ZHit" }
+local STAT_ORDER = { "str", "agi", "int", "spi", "sta", "ap", "crit", "hit", "haste", "expertise", "spellPower", "natureSpellPower", "fireSpellPower", "spellCrit", "spellHit", "mp5" }
+
+local function statSummary(it)
+  local parts = {}
+  if it.item.wdps then parts[#parts + 1] = fmt(it.item.wdps) .. " DPS" end
+  for _, k in ipairs(STAT_ORDER) do
+    local v = it.item.s[k]
+    if v and math.abs(v) >= 0.05 then
+      local n = (k == "expertise") and v * EXPERTISE_PER_POINT or v
+      local d = (math.floor(n) == n) and 0 or 1
+      parts[#parts + 1] = (n > 0 and "+" or "") .. fmt(n, d) .. " " .. STAT_SHORT[k]
+    end
+  end
+  if #it.item.procs > 0 then parts[#parts + 1] = "Effekt" end
+  return table.concat(parts, ", ")
+end
+
+-- Fensteraufbau -------------------------------------------------------------------
+
+local C = { bg = { 0.06, 0.06, 0.08, 0.85 }, card = { 1, 1, 1, 0.04 }, cardHover = { 1, 1, 1, 0.09 }, sel = { 1, 0.82, 0, 0.16 }, gold = { 1, 0.82, 0 }, green = { 0.25, 0.85, 0.3 }, grey = { 0.45, 0.45, 0.5 } }
+
+local function tex(parent, layer, r, g, b, a)
+  local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+  t:SetColorTexture(r, g, b, a)
+  return t
+end
+
+local function text(parent, font, justify)
+  local f = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+  f:SetJustifyH(justify or "LEFT")
+  f:SetWordWrap(false)
+  return f
+end
+
+local function scrollArea(name, parent, width)
+  local sf = CreateFrame("ScrollFrame", name, parent, "UIPanelScrollFrameTemplate")
+  local child = CreateFrame("Frame", nil, sf)
+  child:SetSize(width, 1)
+  sf:SetScrollChild(child)
+  return sf, child
+end
+
+-- Item-Zeile (Karte): Icon mit Qualitätsrahmen, Name, Werte/Quelle, Gewinn mit Balken
+local itemRows, headRows, instRows = {}, {}, {}
+
+local function itemRow(i, parent)
+  local r = itemRows[i]
+  if r then r:SetParent(parent) return r end
+  r = CreateFrame("Button", nil, parent)
+  r:SetHeight(44)
+  r.bg = tex(r, "BACKGROUND", unpack(C.card))
+  r.bg:SetAllPoints()
+  r.border = tex(r, "BORDER", 0.6, 0.6, 0.6, 1)
+  r.border:SetSize(36, 36)
+  r.border:SetPoint("LEFT", 6, 0)
   r.icon = r:CreateTexture(nil, "ARTWORK")
-  r.icon:SetSize(18, 18)
-  r.icon:SetPoint("LEFT", 4, 0)
-  r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
-  r.name:SetWidth(270)
-  r.name:SetJustifyH("LEFT")
-  r.gain = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.gain:SetPoint("RIGHT", -4, 0)
-  r.gain:SetJustifyH("RIGHT")
+  r.icon:SetSize(34, 34)
+  r.icon:SetPoint("CENTER", r.border, "CENTER")
+  r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  r.name = text(r, "GameFontNormal")
+  r.name:SetPoint("TOPLEFT", r.border, "TOPRIGHT", 8, -2)
+  r.name:SetPoint("RIGHT", r, "RIGHT", -120, 0)
+  r.sub = text(r, "GameFontDisableSmall")
+  r.sub:SetPoint("BOTTOMLEFT", r.border, "BOTTOMRIGHT", 8, 2)
+  r.sub:SetPoint("RIGHT", r, "RIGHT", -120, 0)
+  r.gain = text(r, "GameFontNormal", "RIGHT")
+  r.gain:SetPoint("TOPRIGHT", -8, -6)
+  r.pct = text(r, "GameFontHighlightSmall", "RIGHT")
+  r.pct:SetPoint("TOPRIGHT", r.gain, "BOTTOMRIGHT", 0, -2)
+  r.barBg = tex(r, "ARTWORK", 1, 1, 1, 0.06)
+  r.barBg:SetPoint("BOTTOMRIGHT", -8, 5)
+  r.barBg:SetSize(100, 3)
+  r.bar = tex(r, "OVERLAY", C.green[1], C.green[2], C.green[3], 0.9)
+  r.bar:SetPoint("LEFT", r.barBg, "LEFT")
+  r.bar:SetHeight(3)
   r:SetScript("OnEnter", function(self)
+    self.bg:SetColorTexture(unpack(C.cardHover))
     if not self.itemId then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink("item:" .. self.itemId)
     GameTooltip:Show()
   end)
-  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(unpack(C.card)) GameTooltip:Hide() end)
   r:SetScript("OnClick", function(self)
     if self.itemId and IsModifiedClick and IsModifiedClick("CHATLINK") then
       local _, link = GetItemInfo(self.itemId)
       if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
-    end
+    elseif self.onClick then self.onClick() end
   end)
-  rows[i] = r
+  itemRows[i] = r
   return r
 end
 
-local function renderItems()
-  local W = weights()
-  for _, r in ipairs(rows) do r:Hide() end
-  if not W then
-    win.info:SetText("Noch keine Stat Weights. Im Sim „Stat Weights berechnen“, den Addon-String kopieren und /enhsim import.")
-    return
+local function fillItem(r, e, subText, maxPct, level)
+  r.itemId = e.id
+  r.icon:SetTexture(itemIcon(e.id))
+  r.border:SetColorTexture(qualityRGB(e.it.q))
+  local req = e.it.req > level and string.format("  |cffff8080ab Level %d|r", e.it.req) or ""
+  r.name:SetText(qualityHex(e.it.q) .. e.it.name .. "|r" .. req)
+  r.sub:SetText(subText)
+  local c = e.c
+  r:SetAlpha((c.blocked or c.same) and 0.45 or 1)
+  r.bar:Hide()
+  r.barBg:Hide()
+  if c.same then
+    r.gain:SetText("|cffaaaaaaangelegt|r"); r.pct:SetText("")
+  elseif c.blocked then
+    r.gain:SetText("|cff999999nicht tragbar|r"); r.pct:SetText("|cff999999" .. (c.blocked:find("Einhand") and "nur mit Einhandwaffe" or "nicht beidhändig") .. "|r")
+  else
+    local up = c.dps > 0.05
+    local col = up and "|cff40d84a" or (c.dps < -0.05 and "|cffff6060" or "|cffaaaaaa")
+    r.gain:SetText(string.format("%s%s%s DPS|r", col, c.dps >= 0 and "+" or "", fmt(c.dps)))
+    r.pct:SetText(string.format("%s%s%s %%|r", col, c.pct >= 0 and "+" or "", fmt(c.pct)))
+    if up and maxPct and maxPct > 0 then
+      r.barBg:Show(); r.bar:Show()
+      r.bar:SetWidth(math.max(2, 100 * math.min(1, c.pct / maxPct)))
+    end
   end
-  local inst = EnhSimLoot.instances[selected or 1]
-  local level = UnitLevel("player") or 60
-  local data = evalInstance(inst, W, level)
-  local onlyUp = db().onlyUpgrades
-  local n, y = 0, 0
+  r.onClick = nil
+end
+
+local function headRow(i, parent)
+  local h = headRows[i]
+  if h then h:SetParent(parent) return h end
+  h = CreateFrame("Frame", nil, parent)
+  h:SetHeight(26)
+  h.bg = tex(h, "BACKGROUND", 0.35, 0.27, 0.05, 0.45)
+  h.bg:SetAllPoints()
+  h.line = tex(h, "BORDER", C.gold[1], C.gold[2], C.gold[3], 0.6)
+  h.line:SetPoint("BOTTOMLEFT"); h.line:SetPoint("BOTTOMRIGHT"); h.line:SetHeight(1)
+  h.title = text(h, "GameFontNormal")
+  h.title:SetPoint("LEFT", 10, 0)
+  h.right = text(h, "GameFontHighlightSmall", "RIGHT")
+  h.right:SetPoint("RIGHT", -10, 0)
+  headRows[i] = h
+  return h
+end
+
+local function hideRows()
+  for _, r in ipairs(itemRows) do r:Hide() end
+  for _, h in ipairs(headRows) do h:Hide() end
+end
+
+-- Inhalt: Ansicht „Dungeon“ -------------------------------------------------------------
+
+local function upgradeCount(data, level)
+  local n = 0
   for _, b in ipairs(data) do
-    local shown = {}
     for _, e in ipairs(b.list) do
-      if not onlyUp or (e.c.dps > 0.05 and not e.c.same and not e.c.blocked) then shown[#shown + 1] = e end
+      if e.c.dps > 0.05 and not e.c.same and not e.c.blocked and e.it.req <= level then n = n + 1 end
+    end
+  end
+  return n
+end
+
+local function renderDungeon(W, level)
+  local inst = EnhSimLoot.instances[selected or 1]
+  local data, best = evalInstance(inst, W, level)
+  local onlyUp = db().onlyUpgrades
+  local parent = win.content
+  local width = win.contentWidth
+  local ni, nh, y = 0, 0, 0
+  -- größtes % für die Balken
+  local maxPct = 0
+  for _, b in ipairs(data) do for _, e in ipairs(b.list) do if not e.c.blocked and not e.c.same and e.c.pct > maxPct then maxPct = e.c.pct end end end
+  for _, b in ipairs(data) do
+    local shown, ups = {}, 0
+    for _, e in ipairs(b.list) do
+      local isUp = e.c.dps > 0.05 and not e.c.same and not e.c.blocked
+      if isUp then ups = ups + 1 end
+      if not onlyUp or isUp then shown[#shown + 1] = e end
     end
     if #shown > 0 then
-      n = n + 1
-      local h = row(n)
-      h.itemId = nil
-      h.icon:SetTexture(nil)
-      h.name:SetText("|cffffd100" .. b.name .. "|r")
-      h.gain:SetText("")
+      nh = nh + 1
+      local h = headRow(nh, parent)
+      h:SetWidth(width)
       h:SetPoint("TOPLEFT", 0, -y)
+      h.title:SetText(b.name)
+      h.right:SetText(ups > 0 and string.format("|cff40d84a%d Upgrade%s|r", ups, ups == 1 and "" or "s") or "|cff888888keine Upgrades|r")
       h:Show()
-      y = y + 22
+      y = y + 30
       for _, e in ipairs(shown) do
-        n = n + 1
-        local r = row(n)
-        r.itemId = e.id
-        r.icon:SetTexture(itemIcon(e.id))
-        local req = e.it.req > level and string.format(" |cffff8080(ab %d)|r", e.it.req) or ""
-        r.name:SetText(qualityHex(e.it.q) .. e.it.name .. "|r" .. req)
-        r.gain:SetText(gainText(e.c))
+        ni = ni + 1
+        local r = itemRow(ni, parent)
+        r:SetWidth(width)
         r:SetPoint("TOPLEFT", 0, -y)
+        fillItem(r, e, (SLOT_LABEL[e.it.slot] or e.it.slot) .. "  ·  " .. statSummary(e.it), maxPct, level)
         r:Show()
-        y = y + 22
+        y = y + 48
+      end
+      y = y + 6
+    end
+  end
+  parent:SetHeight(math.max(y, 1))
+  win.title2:SetText(inst[1])
+  local ups = upgradeCount(data, level)
+  win.sub2:SetText(string.format("%s Level %d–%d  ·  %s", inst[2] == "raid" and "Raid ·" or "Dungeon ·", inst[3], inst[4],
+    ups > 0 and string.format("|cff40d84a%d Upgrade%s, bestes +%s %%|r", ups, ups == 1 and "" or "s", fmt(best or 0)) or "|cff999999keine Upgrades für dich|r"))
+  win.empty:SetShown(y == 0)
+end
+
+-- Inhalt: Übersicht „Beste Upgrades je Slot“ über alle Dungeons ---------------------------
+
+local function renderOverview(W, level)
+  local includeRaids = db().includeRaids
+  local groups = {}
+  for _, inst in ipairs(EnhSimLoot.instances) do
+    if inst[2] == "dungeon" or includeRaids then
+      local data = evalInstance(inst, W, level)
+      for _, b in ipairs(data) do
+        for _, e in ipairs(b.list) do
+          local g = SLOT_GROUP[e.it.slot]
+          if g and e.it.req <= level and e.c.dps > 0.05 and not e.c.same and not e.c.blocked then
+            groups[g] = groups[g] or {}
+            local seen
+            for _, x in ipairs(groups[g]) do if x.id == e.id then seen = x end end
+            if seen then seen.where = seen.where .. ", " .. inst[1]
+            else
+              local idx
+              for k, x in ipairs(EnhSimLoot.instances) do if x == inst then idx = k end end
+              groups[g][#groups[g] + 1] = { id = e.id, it = e.it, c = e.c, where = inst[1] .. " · " .. b.name, inst = idx }
+            end
+          end
+        end
       end
     end
   end
-  win.content:SetHeight(math.max(y, 1))
-  win.info:SetText(string.format("%s · Level %d · Stat Weights: %s (Level %s)%s", inst[1], level, W.scen or "?", tostring(W.lvl or "?"), db().forest and " · Wald/Grasland an" or ""))
-  if n == 0 then win.info:SetText(win.info:GetText() .. "\nKeine Upgrades in diesem Dungeon.") end
+  local parent = win.content
+  local width = win.contentWidth
+  local maxPct = 0
+  for _, list in pairs(groups) do for _, e in ipairs(list) do if e.c.pct > maxPct then maxPct = e.c.pct end end end
+  local ni, nh, y, total = 0, 0, 0, 0
+  for _, g in ipairs(GROUP_ORDER) do
+    local list = groups[g]
+    if list then
+      table.sort(list, function(a, b) return a.c.dps > b.c.dps end)
+      nh = nh + 1
+      local h = headRow(nh, parent)
+      h:SetWidth(width)
+      h:SetPoint("TOPLEFT", 0, -y)
+      h.title:SetText(g)
+      -- angelegt (schwächeres bei Ringen/Schmuck)
+      local cur = {}
+      for _, s in ipairs(GROUP_SLOTS[g]) do
+        local e = equipped(s)
+        if e then local n = GetItemInfo(e.link) cur[#cur + 1] = n or "?" end
+      end
+      h.right:SetText("|cff999999jetzt: " .. (#cur > 0 and table.concat(cur, ", ") or "leer") .. "|r")
+      h:Show()
+      y = y + 30
+      for k = 1, math.min(3, #list) do
+        local e = list[k]
+        ni = ni + 1
+        total = total + 1
+        local r = itemRow(ni, parent)
+        r:SetWidth(width)
+        r:SetPoint("TOPLEFT", 0, -y)
+        fillItem(r, e, "|cffd0b060" .. e.where .. "|r  ·  " .. statSummary(e.it), maxPct, level)
+        local target = e.inst
+        r.onClick = function() win.mode = "dungeon"; selected = target; win.refresh() end
+        r:Show()
+        y = y + 48
+      end
+      y = y + 6
+    end
+  end
+  parent:SetHeight(math.max(y, 1))
+  win.title2:SetText("Beste Upgrades je Slot")
+  win.sub2:SetText(string.format("Alle Dungeons%s bis Level %d  ·  Klick auf ein Item öffnet den Dungeon", includeRaids and " und Raids" or "", level))
+  win.empty:SetShown(total == 0)
 end
 
-local function renderInstances()
+-- Linke Liste: Übersicht + Dungeons als Karten -----------------------------------------------
+
+local function instRow(i)
+  local b = instRows[i]
+  if b then return b end
+  b = CreateFrame("Button", nil, win.list)
+  b:SetSize(win.listWidth, 40)
+  b.bg = tex(b, "BACKGROUND", unpack(C.card))
+  b.bg:SetAllPoints()
+  b.stripe = tex(b, "BORDER", 0.3, 0.3, 0.3, 1)
+  b.stripe:SetPoint("TOPLEFT"); b.stripe:SetPoint("BOTTOMLEFT"); b.stripe:SetWidth(3)
+  b.name = text(b, "GameFontNormal")
+  b.name:SetPoint("TOPLEFT", 10, -5)
+  b.name:SetPoint("RIGHT", -62, 0)
+  b.sub = text(b, "GameFontDisableSmall")
+  b.sub:SetPoint("BOTTOMLEFT", 10, 5)
+  b.sub:SetPoint("RIGHT", -62, 0)
+  b.pill = tex(b, "ARTWORK", C.green[1], C.green[2], C.green[3], 0.18)
+  b.pill:SetSize(54, 18)
+  b.pill:SetPoint("RIGHT", -6, 0)
+  b.pillText = text(b, "GameFontHighlightSmall", "CENTER")
+  b.pillText:SetPoint("CENTER", b.pill, "CENTER")
+  b:SetScript("OnEnter", function(self) if not self.selected then self.bg:SetColorTexture(unpack(C.cardHover)) end end)
+  b:SetScript("OnLeave", function(self) if not self.selected then self.bg:SetColorTexture(unpack(C.card)) end end)
+  instRows[i] = b
+  return b
+end
+
+local function renderList(W, level)
+  local y = 0
+  local rowsUsed = 0
+  local function add(setup)
+    rowsUsed = rowsUsed + 1
+    local b = instRow(rowsUsed)
+    b:SetPoint("TOPLEFT", 0, -y)
+    setup(b)
+    b.bg:SetColorTexture(unpack(b.selected and C.sel or C.card))
+    b:Show()
+    y = y + 44
+  end
+  add(function(b)
+    b.selected = win.mode == "overview"
+    b.stripe:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 1)
+    b.name:SetText("|cffffd100Beste Upgrades|r")
+    b.sub:SetText("je Slot, alle Dungeons")
+    b.pill:Hide(); b.pillText:SetText("")
+    b:SetScript("OnClick", function() win.mode = "overview"; win.refresh() end)
+  end)
+  y = y + 6
+  -- nach Level sortiert, Raids ans Ende
+  local order = {}
+  for i in ipairs(EnhSimLoot.instances) do order[#order + 1] = i end
+  table.sort(order, function(a, b)
+    local x, z = EnhSimLoot.instances[a], EnhSimLoot.instances[b]
+    if x[2] ~= z[2] then return x[2] == "dungeon" end
+    if x[3] ~= z[3] then return x[3] < z[3] end
+    return x[1] < z[1]
+  end)
+  for _, i in ipairs(order) do
+    local inst = EnhSimLoot.instances[i]
+    if inst[2] == "dungeon" or db().includeRaids then
+      local data, best = evalInstance(inst, W, level)
+      local ups = upgradeCount(data, level)
+      local fits = level >= inst[3] - 2 and level <= inst[4] + 4
+      add(function(b)
+        b.selected = win.mode == "dungeon" and selected == i
+        if fits then b.stripe:SetColorTexture(C.green[1], C.green[2], C.green[3], 1) else b.stripe:SetColorTexture(C.grey[1], C.grey[2], C.grey[3], 1) end
+        b.name:SetText((fits and "|cffffffff" or "|cff9a9aa0") .. inst[1] .. "|r")
+        b.sub:SetText(string.format("Level %d–%d%s  ·  %s", inst[3], inst[4], inst[2] == "raid" and " · Raid" or "", ups > 0 and (ups .. " Upgrade" .. (ups == 1 and "" or "s")) or "keine Upgrades"))
+        if ups > 0 and best and best > 0.05 then
+          b.pill:Show(); b.pillText:SetText(string.format("|cff40d84a+%s %%|r", fmt(best)))
+        else b.pill:Hide(); b.pillText:SetText("") end
+        b:SetScript("OnClick", function() win.mode = "dungeon"; selected = i; win.refresh() end)
+      end)
+    end
+  end
+  for k = rowsUsed + 1, #instRows do instRows[k]:Hide() end
+  win.list:SetHeight(y)
+end
+
+local function refresh()
   local W = weights()
   local level = UnitLevel("player") or 60
-  local y = 0
-  for i, inst in ipairs(EnhSimLoot.instances) do
-    local b = instButtons[i]
-    if not b then
-      b = CreateFrame("Button", nil, win.list)
-      b:SetSize(220, 20)
-      b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      b.text:SetPoint("LEFT", 4, 0)
-      b.text:SetWidth(212)
-      b.text:SetJustifyH("LEFT")
-      b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-      b:SetScript("OnClick", function() selected = i; renderInstances(); renderItems() end)
-      instButtons[i] = b
-    end
-    local best = ""
-    if W then
-      local _, bp = evalInstance(inst, W, level)
-      if bp and bp > 0.05 then best = string.format(" |cff33ff33+%s %%|r", fmt(bp)) end
-    end
-    local col = (level >= inst[3] and level <= inst[4] + 5) and "|cffffffff" or "|cff999999"
-    local sel = (selected == i) and "|cffffd100> |r" or ""
-    b.text:SetText(string.format("%s%s%s|r |cff888888%d-%d%s|r%s", sel, col, inst[1], inst[3], inst[4], inst[2] == "raid" and " Raid" or "", best))
-    b:SetPoint("TOPLEFT", 0, -y)
-    b:Show()
-    y = y + 20
+  hideRows()
+  if not W then
+    for _, b in ipairs(instRows) do b:Hide() end
+    win.title2:SetText("Noch keine Stat Weights")
+    win.sub2:SetText("Im Sim „Stat Weights berechnen“, den Addon-String kopieren, dann /enhsim import.")
+    win.empty:Hide()
+    return
   end
-  win.list:SetHeight(y)
+  renderList(W, level)
+  if win.mode == "overview" then renderOverview(W, level) else renderDungeon(W, level) end
+  win.footer:SetText(string.format("Weights: %s · Level %s · %s DPS%s", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0), db().forest and " · Wald/Grasland" or ""))
+end
+
+local function checkbox(parent, label, key, x)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb:SetPoint("BOTTOMLEFT", x, 8)
+  cb:SetChecked(db()[key] and true or false)
+  local t = cb.Text or cb.text
+  if not t then t = text(cb, "GameFontHighlightSmall"); t:SetPoint("LEFT", cb, "RIGHT", 2, 0) end
+  t:SetText(label)
+  cb:SetScript("OnClick", function(self) db()[key] = self:GetChecked() and true or false; refresh() end)
+  return cb
 end
 
 local function buildWindow()
   win = CreateFrame("Frame", ADDON .. "Frame", UIParent, "BasicFrameTemplateWithInset")
-  win:SetSize(760, 500)
+  win:SetSize(900, 580)
   win:SetPoint("CENTER")
   win:SetFrameStrata("HIGH")
   win:EnableMouse(true)
   win:SetMovable(true)
+  win:SetClampedToScreen(true)
   win:RegisterForDrag("LeftButton")
   win:SetScript("OnDragStart", win.StartMoving)
   win:SetScript("OnDragStop", win.StopMovingOrSizing)
   tinsert(UISpecialFrames, ADDON .. "Frame")
-  local title = win.TitleText or win:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  local title = win.TitleText or text(win, "GameFontHighlight", "CENTER")
   if not win.TitleText then title:SetPoint("TOP", 0, -5) end
   title:SetText("EnhSim – Upgrades aus Dungeons")
+  win.mode = "overview"
+  win.refresh = refresh
 
-  local ls = CreateFrame("ScrollFrame", ADDON .. "ListScroll", win, "UIPanelScrollFrameTemplate")
-  ls:SetPoint("TOPLEFT", 12, -32)
-  ls:SetPoint("BOTTOMLEFT", 12, 40)
-  ls:SetWidth(222)
-  win.list = CreateFrame("Frame", nil, ls)
-  win.list:SetSize(220, 1)
-  ls:SetScrollChild(win.list)
+  -- links: Liste
+  win.listWidth = 250
+  local panelL = tex(win, "BACKGROUND", unpack(C.bg))
+  panelL:SetPoint("TOPLEFT", 10, -28)
+  panelL:SetPoint("BOTTOMLEFT", 10, 38)
+  panelL:SetWidth(win.listWidth + 26)
+  local ls
+  ls, win.list = scrollArea(ADDON .. "ListScroll", win, win.listWidth)
+  ls:SetPoint("TOPLEFT", 14, -32)
+  ls:SetPoint("BOTTOMLEFT", 14, 42)
+  ls:SetWidth(win.listWidth)
 
-  win.info = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  win.info:SetPoint("TOPLEFT", 266, -32)
-  win.info:SetWidth(470)
-  win.info:SetJustifyH("LEFT")
+  -- rechts: Kopf + Inhalt
+  local left = 14 + win.listWidth + 30
+  win.contentWidth = 900 - left - 40
+  win.title2 = text(win, "GameFontNormalLarge")
+  win.title2:SetPoint("TOPLEFT", left, -34)
+  win.sub2 = text(win, "GameFontHighlightSmall")
+  win.sub2:SetPoint("TOPLEFT", win.title2, "BOTTOMLEFT", 0, -4)
+  local sep = tex(win, "ARTWORK", C.gold[1], C.gold[2], C.gold[3], 0.35)
+  sep:SetPoint("TOPLEFT", left, -72)
+  sep:SetSize(win.contentWidth + 18, 1)
+  local is
+  is, win.content = scrollArea(ADDON .. "ItemScroll", win, win.contentWidth)
+  is:SetPoint("TOPLEFT", left, -80)
+  is:SetPoint("BOTTOMRIGHT", -32, 42)
+  win.empty = text(win, "GameFontDisable", "CENTER")
+  win.empty:SetPoint("CENTER", is, "CENTER")
+  win.empty:SetText("Hier gibt es gerade keine Upgrades für dich.")
+  win.empty:Hide()
 
-  local is = CreateFrame("ScrollFrame", ADDON .. "ItemScroll", win, "UIPanelScrollFrameTemplate")
-  is:SetPoint("TOPLEFT", 262, -62)
-  is:SetPoint("BOTTOMRIGHT", -32, 40)
-  win.content = CreateFrame("Frame", nil, is)
-  win.content:SetSize(470, 1)
-  is:SetScrollChild(win.content)
-
-  local cb = CreateFrame("CheckButton", nil, win, "UICheckButtonTemplate")
-  cb:SetPoint("BOTTOMLEFT", 262, 8)
-  cb:SetChecked(db().onlyUpgrades and true or false)
-  local cbt = cb.Text or cb.text or cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  if not (cb.Text or cb.text) then cbt:SetPoint("LEFT", cb, "RIGHT", 2, 0) end
-  cbt:SetText("Nur Upgrades")
-  cb:SetScript("OnClick", function(self) db().onlyUpgrades = self:GetChecked() and true or false; renderItems() end)
-
-  local fb = CreateFrame("CheckButton", nil, win, "UICheckButtonTemplate")
-  fb:SetPoint("BOTTOMLEFT", 400, 8)
-  fb:SetChecked(db().forest and true or false)
-  local fbt = fb.Text or fb.text or fb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  if not (fb.Text or fb.text) then fbt:SetPoint("LEFT", fb, "RIGHT", 2, 0) end
-  fbt:SetText("Wald/Grasland (dreifache Effekte)")
-  fb:SetScript("OnClick", function(self) db().forest = self:GetChecked() and true or false; renderInstances(); renderItems() end)
-
-  local hint = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("BOTTOMLEFT", 16, 16)
-  hint:SetText("Grün = Upgrade, % = mehr DPS")
+  -- unten: Optionen
+  checkbox(win, "Nur Upgrades", "onlyUpgrades", 14)
+  checkbox(win, "Raids einbeziehen", "includeRaids", 130)
+  checkbox(win, "Wald/Grasland (dreifache Effekte)", "forest", 280)
+  win.footer = text(win, "GameFontDisableSmall", "RIGHT")
+  win.footer:SetPoint("BOTTOMRIGHT", -14, 14)
 end
 
 local function pickDefault()
@@ -582,8 +873,7 @@ local function toggleWindow()
   if win:IsShown() then win:Hide() return end
   selected = selected or pickDefault()
   equippedCache = {}
-  renderInstances()
-  renderItems()
+  refresh()
   win:Show()
 end
 
@@ -623,7 +913,7 @@ local function importDialog()
       itemCache, equippedCache = {}, {}
       print(string.format("|cff33ff33EnhSim:|r Stat Weights übernommen (%s, Level %s, %s DPS).", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0)))
       imp:Hide()
-      if win and win:IsShown() then renderInstances(); renderItems() end
+      if win and win:IsShown() then refresh() end
     end)
   end
   imp.edit:SetText("")
