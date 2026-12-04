@@ -304,6 +304,7 @@ function renderResults() {
     ['Zauberschaden Natur', fmt(st.spNature, 0)], ['Zauberkrit', `${fmt(st.spellCrit, 2)} %`], ['Zauber-Hit', `${fmt(st.spellHit, 1)} %`],
     ['Stärke', fmt(st.str, 0)], ['Beweglichkeit', fmt(st.agi, 0)], ['Intelligenz', fmt(st.int, 0)],
     ['Willenskraft', fmt(st.spi, 0)], ['Mana', fmt(st.maxMana, 0)], ['Regeneration', `${fmt(st.spiritRegen + st.mp5 / 5, 1)}/s`],
+    ['Tempo (Buffs, Items)', `+${fmt((st.meleeHaste - 1) * 100, 1)} %`], ['Angriffstempo', `${fmt(simProfile().weapon.speed / st.meleeHaste, 2)} s`],
   ];
   $('#charstats').innerHTML = facts2.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
   $('#caps').innerHTML = capsRows(sum, enc);
@@ -525,7 +526,7 @@ function tabGear(): string {
       const ic = cur?.itemId ? `<a href="${wowheadItem(cur.itemId)}" target="_blank" rel="noopener" title="Auf Wowhead öffnen">${iconByItem(cur.itemId, 22)}</a>` : '';
       return `<tr><th>${SLOT_LABELS[slot]}</th><td><div class="gsel">${ic}
         <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select></div>
-        <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur && (cur.procs?.length || cur.uses?.length || cur.weapon?.procs?.length) ? ` · <span class="ok" title="${esc([...(cur.weapon?.procs ?? []), ...(cur.procs ?? []), ...(cur.uses ?? [])].map((x) => x.text).join('\n'))}">Effekt simuliert</span>` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
+        <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur && (cur.procs?.length || cur.uses?.length || cur.procBuffs?.length || cur.weapon?.procs?.length) ? ` · <span class="ok" title="${esc([...(cur.weapon?.procs ?? []), ...(cur.procs ?? []), ...(cur.uses ?? []), ...(cur.procBuffs ?? [])].map((x) => x.text).join('\n'))}">Effekt simuliert</span>` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>
     ${num('p-ppm', 'Waffen-Procs pro Minute („Chance on hit“)', state.profile.weaponProcPpm ?? 1, 'min="0" max="10" step="0.1"')}
     <p class="hint">Forever nennt keine Proc-Raten. 1,0 pro Minute ist die übliche Classic-Annahme. Schaden-Procs (Blutung, Schattenblitz, Gift) werden simuliert, Heilung und Debuffs nicht.</p>
@@ -609,7 +610,7 @@ function tabDungeon(): string {
   const res = busy.up
     ? `<p class="busy" id="busy-up">${esc(busy.up)}</p>`
     : r ? (r.slots.filter((x) => x.upgrades.length).map((x) => `<h4>${UP_SLOT[x.slot] ?? x.slot} <small class="hint">jetzt: ${x.current.map((c) => esc(c.name)).join(', ')}</small></h4>${x.upgrades.map((it) => upItem(it, r.dpsPerAp)).join('')}`).join('')
-      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil Tempo in den Weights nicht steckt. Procs (mit der Proc-Rate aus dem Reiter Gear) und Benutzen-Effekte (gemittelt über die Abklingzeit) sind eingerechnet.</p>`
+      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil das Waffentempo in den Weights nicht steckt. Procs (mit der Proc-Rate aus dem Reiter Gear) und Benutzen-Effekte (gemittelt über die Abklingzeit) sind eingerechnet.</p>`
     : '';
   return `
     <p class="hint">Sucht in allen Dungeons (Bosse, Trash, Quests) Items, die besser sind als dein angelegtes Gear. Bewertet wird für das Szenario im Reiter „Kampf“.</p>

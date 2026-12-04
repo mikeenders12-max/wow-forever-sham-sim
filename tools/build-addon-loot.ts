@@ -8,7 +8,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { LOOT } from '../src/data/loot.ts';
-import { parseConditional, parseUseDamage, parseUseEffects, procAverage, useAverageStats } from '../src/effects.ts';
+import { parseConditional, parseProcBuffs, parseUseDamage, parseUseEffects, procAverage, useAverageStats } from '../src/effects.ts';
 import { parseProcs } from '../src/import.ts';
 import type { Stats } from '../src/types.ts';
 
@@ -45,8 +45,9 @@ for (const [idStr, it] of Object.entries(LOOT.items)) {
   const st = Object.entries(stats).filter(([, v]) => v).map(([k, v]) => `${k}=${num(v as number)}`).join(',');
   const fr = forest.flatMap((c) => Object.entries(c.stats)).map(([k, v]) => `${k}=${num(v as number)}`).join(',');
   const pr = procs.map((p) => `{${num(procAverage(p))},${num(p.ppm ?? 0)}}`).join(',');
+  const bf = parseProcBuffs(it.extra).map((b) => `{${b.duration},{${Object.entries(b.stats).map(([k, v]) => `${k}=${num(v as number)}`).join(',')}}}`).join(',');
   const w = it.weapon ? `{${it.weapon.min},${it.weapon.max},${it.weapon.speed}}` : 'nil';
-  items.push(`[${id}]={${lstr(it.name)},${it.quality},${lstr(it.slot)},${it.reqLevel ?? 0},{${st}},${w},{${pr}},${lstr(it.sub ?? '')},{${fr}}}`);
+  items.push(`[${id}]={${lstr(it.name)},${it.quality},${lstr(it.slot)},${it.reqLevel ?? 0},{${st}},${w},{${pr}},${lstr(it.sub ?? '')},{${fr}},{${bf}}}`);
   used.add(id);
 }
 
@@ -63,7 +64,7 @@ for (const i of LOOT.instances) {
 }
 
 const lua = `-- Erzeugt von tools/build-addon-loot.ts aus src/data/loot.json (${LOOT.meta.quelle ?? ''}, Stand ${LOOT.meta.datenstand ?? ''}).
--- items[id] = { Name, Qualität, Slot, Benötigtes Level, Werte, Waffe {min,max,tempo}, Procs {{Ø Schaden, feste PPM oder 0}}, Typ, Wald/Grasland-Bonus }
+-- items[id] = { Name, Qualität, Slot, Benötigtes Level, Werte, Waffe {min,max,tempo}, Procs {{Ø Schaden, feste PPM oder 0}}, Typ, Wald/Grasland-Bonus, Proc-Buffs {{Dauer, Werte}} }
 -- instances = { { Name, "dungeon"/"raid", MinLevel, MaxLevel, { { Boss, {ItemIDs} } } } }
 EnhSimLoot = {
 items = {

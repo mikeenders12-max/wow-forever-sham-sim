@@ -163,3 +163,40 @@ export function parseCostReduction(lines: string[] | undefined): { text: string;
   }
   return out;
 }
+
+/** „Chance on hit: Increases your attack speed by 15% for 10 sec.“ / „… Attack Power by 102 and melee attack speed by 6% for 15 sec.“ */
+export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number }
+
+export function parseProcBuffs(lines: string[] | undefined): ProcBuff[] {
+  const out: ProcBuff[] = [];
+  for (const raw of lines ?? []) {
+    const text = raw.trim();
+    const m0 = text.match(/^(?:Equip:\s*)?Chance on (?:melee )?hit:?\s*(.*)$/i);
+    if (!m0) continue;
+    const t = m0[1];
+    if (/enemy's|target's|reduc|slow/i.test(t)) continue; // Debuffs am Gegner
+    const dur = t.match(/for (\d+) sec/i);
+    if (!dur) continue;
+    const stats: Partial<Stats> = {};
+    const haste = t.match(/attack speed by (\d+)%/i);
+    if (haste) stats.haste = Number(haste[1]);
+    const ap = t.match(/attack power by (\d+)/i);
+    if (ap) stats.ap = Number(ap[1]);
+    const str = t.match(/strength by (\d+)/i);
+    if (str) stats.str = Number(str[1]);
+    const agi = t.match(/agility by (\d+)/i);
+    if (agi) stats.agi = Number(agi[1]);
+    if (Object.keys(stats).length) out.push({ text, stats, duration: Number(dur[1]) });
+  }
+  return out;
+}
+
+/** Mittlere Laufzeit eines Proc-Buffs bei `ppm` Procs pro Minute (Erneuern verlängert): 1 - e^(-ppm·Dauer/60). */
+export function procBuffAverage(buffs: ProcBuff[], ppm: number): Partial<Stats> {
+  const out: Partial<Stats> = {};
+  for (const b of buffs) {
+    const up = 1 - Math.exp((-ppm * b.duration) / 60);
+    for (const [k, v] of Object.entries(b.stats) as [keyof Stats, number][]) out[k] = (out[k] ?? 0) + v * up;
+  }
+  return out;
+}

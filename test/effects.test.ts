@@ -83,3 +83,15 @@ test('Stat Weights exportieren mit Punkt als Dezimalzeichen', () => {
   assert.equal(weightsPawn(w, 'X'), '( Pawn: v1: "X": Class=Shaman, Agility=1.405, Ap=1 )');
   assert.match(weightsAddon(w, { baseDps: 210.55, level: 52, scenario: 'Questen' }), /^ENHSIM1;lvl=52;dps=210.55;dpsap=0.0712;ppm=1;scen=Questen;agi=1.405;ap=1$/);
 });
+
+test('Tempo: Proc-Buffs gemittelt, Tempo wirkt aufs Angriffstempo', async () => {
+  const { parseProcBuffs, procBuffAverage } = await import('../src/effects.ts');
+  const b = parseProcBuffs(['Chance on hit: Increases Attack Power by 102 and melee attack speed by 6% for 15 sec.', "Chance on hit: Slows target enemy's casting speed and increases the time between melee and ranged attacks by 9% for 10 sec."]);
+  assert.equal(b.length, 1);
+  assert.deepEqual(b[0].stats, { haste: 6, ap: 102 });
+  const avg = procBuffAverage(b, 1);
+  assert.ok(Math.abs((avg.haste ?? 0) - 6 * (1 - Math.exp(-0.25))) < 1e-9);
+  const p = load('mike-troll-52.json');
+  const fast = computeStats({ ...p, gear: { ...p.gear, haste: 10 } }).stats.meleeHaste / computeStats(p).stats.meleeHaste;
+  assert.ok(Math.abs(fast - 1.1) < 1e-9);
+});

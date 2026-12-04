@@ -153,6 +153,16 @@ local function parseItem(lines)
       if mp then add("mp5", tonumber(mp)) end
       local onHit = low:match("^chance on hit:%s*(.*)$") or low:match("^equip: chance on m?e?l?e?e? ?hit:?%s*(.*)$")
       if onHit then
+        -- Buffs auf Zeit (Tempo, AP): Mittelwert kommt beim Bewerten mit der Proc-Rate
+        local bdur = tonumber(onHit:match("for (%d+) sec") or "")
+        if bdur and not (onHit:find("enemy's") or onHit:find("target's") or onHit:find("reduc") or onHit:find("slow")) then
+          local bs = {}
+          local h = onHit:match("attack speed by (%d+)%%"); if h then bs.haste = tonumber(h) end
+          local ap = onHit:match("attack power by (%d+)"); if ap then bs.ap = tonumber(ap) end
+          local st = onHit:match("strength by (%d+)"); if st then bs.str = tonumber(st) end
+          local ag = onHit:match("agility by (%d+)"); if ag then bs.agi = tonumber(ag) end
+          if next(bs) then r.buffs = r.buffs or {}; r.buffs[#r.buffs + 1] = { bdur, bs } end
+        end
         if not (onHit:find("heal") or onHit:find("restores") or onHit:find("reduces") or onHit:find("increas")) then
           local bleed = onHit:match("bleed for (%d+) damage")
           local per, iv, dur = onHit:match("(%d+) %a* ?damage every (%d+) sec for (%d+) sec")
@@ -213,6 +223,10 @@ local function score(item, W)
   stats(item.s)
   if db().forest then stats(item.forest or {}) end
   if item.wdps then sum = sum + item.wdps * (w.weaponDps or 0) end
+  for _, b in ipairs(item.buffs or {}) do
+    local up = 1 - math.exp(-(W.ppm or 1) * b[1] / 60)
+    for k, v in pairs(b[2]) do sum = sum + v * up * (w[k] or 0) end
+  end
   for _, p in ipairs(item.procs or {}) do
     local ppm = (p[2] and p[2] > 0) and p[2] or (W.ppm or 1)
     sum = sum + (ppm / 60) * p[1] / W.dpsap
@@ -357,7 +371,7 @@ local function lootItem(id)
   local procs = {}
   for _, p in ipairs(d[7] or {}) do procs[#procs + 1] = { p[1], p[2] } end
   local wdps = d[6] and ((d[6][1] + d[6][2]) / 2 / d[6][3]) or nil
-  return { name = d[1], q = d[2], slot = d[3], req = d[4], sub = d[8], item = { s = d[5] or {}, forest = d[9] or {}, procs = procs, wdps = wdps } }
+  return { name = d[1], q = d[2], slot = d[3], req = d[4], sub = d[8], item = { s = d[5] or {}, forest = d[9] or {}, procs = procs, wdps = wdps, buffs = d[10] } }
 end
 
 local function wearable(it, level)
@@ -432,7 +446,10 @@ local function statSummary(it)
       parts[#parts + 1] = (n > 0 and "+" or "") .. fmt(n, d) .. " " .. STAT_SHORT[k]
     end
   end
-  if #it.item.procs > 0 then parts[#parts + 1] = "Effekt" end
+  for _, b in ipairs(it.item.buffs or {}) do
+    if b[2].haste then parts[#parts + 1] = "Proc +" .. b[2].haste .. " % Tempo" end
+  end
+  if #it.item.procs > 0 or (it.item.buffs and #it.item.buffs > 0 and not it.item.buffs[1][2].haste) then parts[#parts + 1] = "Effekt" end
   return table.concat(parts, ", ")
 end
 
