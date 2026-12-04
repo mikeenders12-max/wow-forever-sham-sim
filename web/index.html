@@ -26,6 +26,7 @@ h1,h2,h3,h4,.fig{font-family:"Barlow Condensed",Inter,sans-serif}
 #dps .fig small{font-size:.32em;color:var(--bandink);font-weight:500;margin-left:6px}
 #dps-err{font-family:"Barlow Condensed";font-size:20px;opacity:.85;margin-left:8px}
 #dps-facts{font-size:14px;opacity:.9;margin-top:6px}
+#precision{font-size:13px;opacity:.8;margin-top:2px}
 .sticky{display:none}
 main.wrap{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:28px;padding-block:24px 48px;align-items:start}
 #controls{position:sticky;top:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
@@ -133,6 +134,7 @@ footer{color:var(--mute);font-size:13px;padding-bottom:32px}
   <div id="dps" class="stale">
     <div class="fig"><span id="dps-num">…</span><small>DPS</small><span id="dps-err"></span></div>
     <div id="dps-facts">rechnet …</div>
+    <div id="precision"></div>
   </div>
 </div></div>
 <div class="sticky" aria-hidden="true"><span>DPS</span><b id="dps-mini">…</b></div>

@@ -51,30 +51,56 @@ function withStat(profile: Profile, stat: WeightStat, delta: number): Profile {
   return { ...profile, gear };
 }
 
-export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1): { baseDps: number; weights: WeightResult[] } {
-  const baseStats = computeStats(profile).stats;
-  const base: number[] = [];
-  for (let i = 0; i < iterations; i++) base.push(simulateOnce(profile, enc, seed + i * 7919, baseStats).dps);
-  const baseDps = base.reduce((a, b) => a + b, 0) / iterations;
+export interface WeightPrecision {
+  /** Bis jeder Wert auf ±max(absAp, relAp·Wert) AP genau ist (95 %), höchstens `iterations` */
+  target?: { absAp: number; relAp: number; minIter?: number };
+  onProgress?: (iterations: number, worstErrAp: number) => void;
+}
 
-  const results: WeightResult[] = [];
-  for (const [stat, delta] of Object.entries(WEIGHT_DELTAS) as [WeightStat, number][]) {
+export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1, prec: WeightPrecision = {}): { baseDps: number; weights: WeightResult[]; iterations: number } {
+  const baseStats = computeStats(profile).stats;
+  const entries = Object.entries(WEIGHT_DELTAS) as [WeightStat, number][];
+  const variants = entries.map(([stat, delta]) => {
     const p = withStat(profile, stat, delta);
-    const st = computeStats(p).stats;
-    let sum = 0;
-    let sumSq = 0;
-    for (let i = 0; i < iterations; i++) {
-      const d = simulateOnce(p, enc, seed + i * 7919, st).dps - base[i];
-      sum += d;
-      sumSq += d * d;
+    return { stat, delta, p, st: computeStats(p).stats, sum: 0, sumSq: 0 };
+  });
+  let baseSum = 0;
+  let n = 0;
+  const finish = (): WeightResult[] => {
+    const res = variants.map((v) => {
+      const mean = v.sum / n;
+      const sd = Math.sqrt(Math.max(0, v.sumSq / n - mean * mean));
+      // Expertise wird pro 1 % (weniger Dodge/Parry) angegeben statt pro Punkt
+      const unit = v.stat === 'expertise' ? 1 / COMBAT_CONSTANTS.expertisePerPoint : 1;
+      return { stat: v.stat, delta: v.delta, dpsPerPoint: (mean / v.delta) * unit, stdErr: (sd / Math.sqrt(n) / v.delta) * unit, perAp: 0 };
+    });
+    const ap = res.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
+    for (const r of res) r.perAp = ap > 0 ? r.dpsPerPoint / ap : 0;
+    return res;
+  };
+  while (n < iterations) {
+    const s = seed + n * 7919;
+    const base = simulateOnce(profile, enc, s, baseStats).dps;
+    baseSum += base;
+    for (const v of variants) {
+      const d = simulateOnce(v.p, enc, s, v.st).dps - base;
+      v.sum += d;
+      v.sumSq += d * d;
     }
-    const mean = sum / iterations;
-    const sd = Math.sqrt(Math.max(0, sumSq / iterations - mean * mean));
-    // Expertise wird pro 1 % (weniger Dodge/Parry) angegeben statt pro Punkt
-    const unit = stat === 'expertise' ? 1 / COMBAT_CONSTANTS.expertisePerPoint : 1;
-    results.push({ stat, delta, dpsPerPoint: (mean / delta) * unit, stdErr: (sd / Math.sqrt(iterations) / delta) * unit, perAp: 0 });
+    n++;
+    if ((prec.target || prec.onProgress) && n % 250 === 0) {
+      const res = finish();
+      const ap = res.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
+      let worst = 0;
+      let done = true;
+      for (const r of res) {
+        const errAp = ap > 0 ? (1.96 * r.stdErr) / ap : Infinity;
+        worst = Math.max(worst, errAp);
+        if (prec.target && errAp > Math.max(prec.target.absAp, prec.target.relAp * Math.abs(r.perAp))) done = false;
+      }
+      prec.onProgress?.(n, worst);
+      if (prec.target && done && n >= (prec.target.minIter ?? 1000)) break;
+    }
   }
-  const ap = results.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
-  for (const r of results) r.perAp = ap > 0 ? r.dpsPerPoint / ap : 0;
-  return { baseDps, weights: results };
+  return { baseDps: baseSum / n, weights: finish(), iterations: n };
 }

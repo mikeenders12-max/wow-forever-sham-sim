@@ -217,7 +217,7 @@ export function optimizeGear(
   current: Equipped,
   pool: GearItem[],
   enc: Encounter,
-  opts: { iter: number; finalIter: number; extra?: Partial<Stats>; onProgress?: (done: number, note: string) => void } = { iter: 400, finalIter: 3000 },
+  opts: { iter: number; finalIter: number; targetRelErr?: number; extra?: Partial<Stats>; onProgress?: (done: number, note: string) => void } = { iter: 400, finalIter: 3000 },
 ): GearOptResult {
   const items = [...Object.values(current).filter((x): x is GearItem => !!x), ...pool].filter((it) => !it.unusable);
   const uniqueItems = [...new Map(items.map((it) => [it.key, it])).values()];
@@ -282,9 +282,12 @@ export function optimizeGear(
     if ((y && y.key === current[a]?.key) || (x && x.key === current[b]?.key)) { put(best, a, y); put(best, b, x); }
   }
 
-  const fin = (eq: Equipped) => simulate(applyGear(profile, eq, opts.extra), enc, opts.finalIter, 777);
-  const base = fin(current);
-  const top = sig(best) === sig(current) ? base : fin(best);
+  const fin = (eq: Equipped, what: string) => simulate(applyGear(profile, eq, opts.extra), enc, opts.finalIter, 777, {
+    targetRelErr: opts.targetRelErr,
+    onProgress: (n, rel) => { if (n % 5000 === 0) opts.onProgress?.(evaluated, `${what}: ${n} Durchläufe, ±${(rel * 100).toFixed(3)} %`); },
+  });
+  const base = fin(current, 'Endrechnung aktuelles Gear');
+  const top = sig(best) === sig(current) ? base : fin(best, 'Endrechnung neues Gear');
   const changes: GearChange[] = [];
   for (const s of GEAR_SLOTS) if ((best[s]?.key ?? '') !== (current[s]?.key ?? '')) changes.push({ slot: s, from: current[s], to: best[s] });
   return { equipped: best, baseDps: base.dps, bestDps: top.dps, stdErr: top.dpsStdErr, changes, evaluated };

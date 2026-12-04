@@ -16,6 +16,10 @@ import type { Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
 import type { WeightResult } from '../weights.ts';
 import { runJob, type Job } from './jobs.ts';
 
+/** Genauigkeit „Maximal“: rechnen bis zum Ziel-Fehler */
+const MAX_ACC = 10;
+const isMax = () => state.accuracy >= MAX_ACC;
+
 declare const __WORKER_SRC__: string;
 
 // ------------------------------------------------------------------ Hilfen
@@ -127,7 +131,7 @@ function fromExport(json: string, keep?: State): State {
     bagItems: r.bagItems,
     extra: {},
     enc: keep?.enc ?? encDefaults('questen', p.level, 0),
-    accuracy: keep?.accuracy ?? 1,
+    accuracy: keep?.accuracy ?? MAX_ACC,
     importWarnings: r.warnings,
     tab: keep?.tab ?? 'kampf',
   };
@@ -159,13 +163,13 @@ function encounter(): Encounter {
 const simProfile = () => applyGear(state.profile, state.equipped, state.extra);
 function iterations(enc: Encounter) {
   const base = enc.chainCount && enc.chainCount > 1 ? 600 : enc.kind === 'mob' ? 4000 : 1200;
-  return Math.round(base * state.accuracy);
+  return Math.round(base * Math.min(state.accuracy, 3));
 }
 
 // ------------------------------------------------------------------ Ergebnisse
 
 let lastSum: SimSummary | undefined;
-let weights: { baseDps: number; weights: WeightResult[] } | undefined;
+let weights: { baseDps: number; weights: WeightResult[]; iterations: number } | undefined;
 let rotations: RotationCandidate[] | undefined;
 let gearRes: GearOptResult | undefined;
 let busy: Record<string, string> = {};
@@ -181,8 +185,15 @@ async function runSim() {
   simRunner.reset();
   const enc = encounter();
   try {
-    lastSum = await simRunner.run<SimSummary>({ type: 'sim', profile: simProfile(), enc, iter: iterations(enc) });
+    const prof = simProfile();
+    // Erst schnell eine Schätzung zeigen, dann bei „Maximal“ bis zum Ziel-Fehler weiterrechnen
+    lastSum = await simRunner.run<SimSummary>({ type: 'sim', profile: prof, enc, iter: iterations(enc) });
     renderResults();
+    if (isMax()) {
+      $('#precision').textContent = 'Verfeinere auf ±0,05 % …';
+      lastSum = await simRunner.run<SimSummary>({ type: 'sim', profile: prof, enc, iter: 0, max: true }, (n) => { $('#precision').textContent = `Verfeinere: ${n}`; });
+      renderResults();
+    }
   } catch (e) {
     if ((e as Error).message !== 'abgebrochen') showError(e);
   }
@@ -264,6 +275,7 @@ function renderResults() {
   else facts.push(`Kampf Ø ${fmt(sum.avgDuration, 1)} s`);
   facts.push(`Mana-Tiefstand ${Math.round(sum.manaMinAvg)} / ${Math.round(sum.stats.maxMana)}`);
   $('#dps-facts').textContent = facts.join(' · ');
+  $('#precision').textContent = `${sum.iterations.toLocaleString('de-DE')} Durchläufe · Fehler ±${fmt((100 * 1.96 * sum.dpsStdErr) / Math.max(sum.dps, 1e-9), 3)} % (95 %)`;
 
   // Schaden nach Quelle
   const src = Object.entries(sum.bySource).filter(([, v]) => v.damage > 0).sort((a, b) => b[1].damage - a[1].damage);
@@ -297,7 +309,7 @@ function renderResults() {
     wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">in AP</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr><th>${STAT_LABEL[r.stat] ?? r.stat}</th><td class="num">${fmt(r.dpsPerPoint, 3)} <small>± ${fmt(r.stdErr * 1.96, 3)}</small></td>
       <td class="num"><b>${fmt(r.perAp, 2)}</b></td><td class="wbar"><i style="width:${Math.max(0, (100 * r.perAp) / maxW)}%"></i></td></tr>`).join('')}</tbody></table></div>
-      <p class="hint">Krit, Hit, Zauber-Hit und Expertise pro 1 %, alles andere pro Punkt. Gerechnet für das eingestellte Szenario.</p>`;
+      <p class="hint">Krit, Hit, Zauber-Hit und Expertise pro 1 %, alles andere pro Punkt. ${weights.iterations.toLocaleString('de-DE')} Durchläufe je Wert, ± ist der 95-%-Fehlerbalken.</p>`;
   } else wb.innerHTML = '<p class="hint">Rechnet jeden Wert mit denselben Zufallszahlen nach, dauert ein paar Sekunden.</p>';
 
   // Rotation
@@ -341,7 +353,8 @@ function tabKampf(): string {
     </div>
     ${chk('enc-behind', 'Hinter dem Gegner (kein Parieren)', s.behind)}
     ${chk('enc-attacks', 'Gegner greift dich an (Lightning Shield)', s.attacksYou)}
-    ${sel('acc', 'Genauigkeit', [['0.5', 'Schnell'], ['1', 'Normal'], ['3', 'Genau (langsamer)']], String(state.accuracy))}`;
+    ${sel('acc', 'Genauigkeit', [['0.5', 'Schnell'], ['1', 'Normal'], ['3', 'Genau'], [String(MAX_ACC), 'Maximal: bis ±0,05 % Fehler']], String(state.accuracy))}
+    <p class="hint">Maximal rechnet so lange, bis die DPS auf ±0,05 % und jedes Stat Weight auf ±0,05 AP (oder 1 %) genau sind. Das dauert Sekunden bis etwa eine Minute; der Fortschritt steht oben.</p>`;
 }
 
 function tabChar(): string {
@@ -552,14 +565,14 @@ function onClick(e: Event) {
   const iter = iterations(enc);
   switch (el.id) {
     case 'weights-go':
-      return void heavy<typeof weights>('weights', { type: 'weights', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)) }, (r) => { weights = r; });
+      return void heavy<typeof weights>('weights', { type: 'weights', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)), max: isMax() }, (r) => { weights = r; });
     case 'rotation-go':
-      return void heavy<RotationCandidate[]>('rotation', { type: 'rotation', profile: simProfile(), enc, iter }, (r) => { rotations = r; });
+      return void heavy<RotationCandidate[]>('rotation', { type: 'rotation', profile: simProfile(), enc, iter, max: isMax() }, (r) => { rotations = r; });
     case 'rotation-reset':
       delete state.profile.rotation; return changed();
     case 'gear-opt': {
       // Profil ohne Gear: der Optimierer setzt die Items selbst ein
-      return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra }, (r) => { gearRes = r; });
+      return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra, max: isMax() }, (r) => { gearRes = r; });
     }
     case 'gear-apply':
       if (gearRes) { state.equipped = gearRes.equipped; gearRes = undefined; changed({ controls: true }); }
@@ -602,6 +615,7 @@ function start() {
   state.extra ??= {};
   state.bagItems ??= [];
   state.tab ??= 'kampf';
+  if (!(state as { accV?: number }).accV) { state.accuracy = MAX_ACC; (state as { accV?: number }).accV = 2; save(); }
   for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;
   renderControls();
   renderResults();

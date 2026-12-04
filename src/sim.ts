@@ -551,7 +551,15 @@ export interface SimSummary {
   stats: CharStats;
 }
 
-export function simulate(profile: Profile, enc: Encounter, iterations = 2000, seed = 1): SimSummary {
+/** Rechnen bis zu einem Ziel-Fehler: 95-%-Fehlerbalken relativ zur DPS (0.0005 = ±0,05 %). */
+export interface Precision {
+  targetRelErr?: number;
+  minIter?: number;
+  onProgress?: (iterations: number, relErr: number) => void;
+}
+
+/** `iterations` ist mit `prec.targetRelErr` die Obergrenze. */
+export function simulate(profile: Profile, enc: Encounter, iterations = 2000, seed = 1, prec: Precision = {}): SimSummary {
   const { stats, warnings } = computeStats(profile);
   let sum = 0;
   let sumSq = 0;
@@ -560,8 +568,10 @@ export function simulate(profile: Profile, enc: Encounter, iterations = 2000, se
   let manaMin = 0;
   let drink = 0;
   const agg: Record<string, SourceStats> = {};
-  for (let i = 0; i < iterations; i++) {
-    const r = simulateOnce(profile, enc, seed + i * 7919, stats);
+  let n = 0;
+  while (n < iterations) {
+    const r = simulateOnce(profile, enc, seed + n * 7919, stats);
+    n++;
     sum += r.dps;
     sumSq += r.dps * r.dps;
     dur += r.duration;
@@ -570,23 +580,35 @@ export function simulate(profile: Profile, enc: Encounter, iterations = 2000, se
     drink += r.drinkTime ?? 0;
     for (const [k, v] of Object.entries(r.bySource)) {
       const a = (agg[k] ??= { damage: 0, count: 0, crits: 0, misses: 0 });
-      a.damage += v.damage / iterations;
-      a.count += v.count / iterations;
-      a.crits += v.crits / iterations;
-      a.misses += v.misses / iterations;
+      a.damage += v.damage;
+      a.count += v.count;
+      a.crits += v.crits;
+      a.misses += v.misses;
+    }
+    if ((prec.targetRelErr || prec.onProgress) && n % 1000 === 0) {
+      const m = sum / n;
+      const rel = m > 0 ? (1.96 * Math.sqrt(Math.max(0, sumSq / n - m * m) / n)) / m : 0;
+      prec.onProgress?.(n, rel);
+      if (prec.targetRelErr && n >= (prec.minIter ?? 2000) && rel <= prec.targetRelErr) break;
     }
   }
-  const mean = sum / iterations;
-  const variance = Math.max(0, sumSq / iterations - mean * mean);
+  for (const a of Object.values(agg)) {
+    a.damage /= n;
+    a.count /= n;
+    a.crits /= n;
+    a.misses /= n;
+  }
+  const mean = sum / n;
+  const variance = Math.max(0, sumSq / n - mean * mean);
   return {
-    iterations,
+    iterations: n,
     dps: mean,
-    dpsStdErr: Math.sqrt(variance / iterations),
-    avgDuration: dur / iterations,
-    killRate: kills / iterations,
+    dpsStdErr: Math.sqrt(variance / n),
+    avgDuration: dur / n,
+    killRate: kills / n,
     bySource: agg,
-    manaMinAvg: manaMin / iterations,
-    drinkAvg: drink / iterations,
+    manaMinAvg: manaMin / n,
+    drinkAvg: drink / n,
     warnings,
     stats,
   };
