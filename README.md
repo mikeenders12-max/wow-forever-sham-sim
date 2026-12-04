@@ -51,6 +51,17 @@ Instanz/Quest), Fraktion, Klassenquests und für Schamanen nutzbaren Rüstungs- 
 zusätzlich mit der Sim verglichen, weil Tempo, Stormstrike und Windfury nicht in den Weights stecken.
 Procs, Use-Effekte und Resistenzen gehen nicht in die Bewertung ein und stehen als Hinweis darunter.
 
+### Web-Oberfläche
+
+```bash
+npm install
+npm run build:web   # erzeugt dist/enhsim.html (eine Datei, im Browser öffnen)
+```
+
+Export einfügen, Kampf, Talente, Gear und Buffs einstellen; DPS wird bei jeder Änderung neu
+gerechnet (Web Worker). Dazu Stat Weights, Caps gegen den gewählten Gegner, Rotationssuche und
+„Bestes Gear aus Taschen“ (Addon 0.4 exportiert Taschen und, nach einmal Bank öffnen, die Bank).
+
 ## Daten aus dem Spiel holen
 
 1. Ordner `addon/EnhSimExport` nach `World of Warcraft/_classic_.../Interface/AddOns/` kopieren

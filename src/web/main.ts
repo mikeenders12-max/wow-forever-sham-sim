@@ -1,0 +1,610 @@
+/**
+ * Oberfläche des Enhancement-Sims: Export einfügen, Kampf/Talente/Gear/Buffs einstellen,
+ * Ergebnisse, Stat Weights, Caps, Rotation und Gear-Optimierer anzeigen.
+ * Gerechnet wird in einem Web Worker, damit die Seite flüssig bleibt.
+ */
+import defaultExport from '../../test/fixtures/export-troll-52-v2.json' with { type: 'json' };
+import { attackTable, spellHitChance } from '../combat.ts';
+import { BUFF_CATEGORY_LABELS, BUFFS, CONSUMABLES, type BuffCategory, type BuffDef } from '../data/buffs.ts';
+import { COMBAT_CONSTANTS, TALENTS } from '../data/shaman.ts';
+import { makeEncounter, type EncounterPreset } from '../encounters.ts';
+import { applyGear, GEAR_SLOTS, parseItem, SLOT_LABELS, slotsFor, type Equipped, type GearItem, type GearOptResult, type GearSlot } from '../gear.ts';
+import { importExport } from '../import.ts';
+import type { RotationCandidate } from '../optimize.ts';
+import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, type SimSummary } from '../sim.ts';
+import type { Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
+import type { WeightResult } from '../weights.ts';
+import { runJob, type Job } from './jobs.ts';
+
+declare const __WORKER_SRC__: string;
+
+// ------------------------------------------------------------------ Hilfen
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const fmt = (x: number, d = 1) => (Number.isFinite(x) ? x.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
+
+// ------------------------------------------------------------------ Rechnen im Worker
+
+class Runner {
+  private w?: Worker;
+  private seq = 0;
+  private pending = new Map<number, { job: Job; res: (v: unknown) => void; rej: (e: unknown) => void; prog?: (n: string) => void }>();
+  constructor() { this.spawn(); }
+  private spawn() {
+    try {
+      const url = URL.createObjectURL(new Blob([__WORKER_SRC__], { type: 'text/javascript' }));
+      const w = new Worker(url);
+      w.onmessage = (e) => {
+        const { id, result, error, progress } = e.data;
+        const p = this.pending.get(id);
+        if (!p) return;
+        if (progress !== undefined) { p.prog?.(progress); return; }
+        this.pending.delete(id);
+        if (error) p.rej(new Error(error)); else p.res(result);
+      };
+      w.onerror = () => { // Worker verboten: alles im Hauptthread rechnen
+        this.w = undefined;
+        for (const [id, p] of this.pending) { this.pending.delete(id); this.inline(p.job, p.prog).then(p.res, p.rej); }
+      };
+      this.w = w;
+    } catch { this.w = undefined; }
+  }
+  private inline(job: Job, prog?: (n: string) => void) {
+    return new Promise((res, rej) => setTimeout(() => { try { res(runJob(job, prog ?? (() => {}))); } catch (e) { rej(e); } }, 20));
+  }
+  run<T>(job: Job, prog?: (n: string) => void): Promise<T> {
+    if (!this.w) return this.inline(job, prog) as Promise<T>;
+    const id = ++this.seq;
+    return new Promise<T>((res, rej) => {
+      this.pending.set(id, { job, res: res as (v: unknown) => void, rej, prog });
+      this.w!.postMessage({ id, job });
+    });
+  }
+  /** Laufende Aufträge abbrechen (neuer Worker) */
+  reset() {
+    if (!this.w) return;
+    this.w.terminate();
+    for (const p of this.pending.values()) p.rej(new Error('abgebrochen'));
+    this.pending.clear();
+    this.spawn();
+  }
+}
+
+const simRunner = new Runner();
+const heavyRunner = new Runner();
+
+// ------------------------------------------------------------------ Zustand
+
+interface EncSettings {
+  preset: EncounterPreset;
+  diff: number;
+  duration: number;
+  behind: boolean;
+  attacksYou: boolean;
+  chainCount: number;
+  chainGap: number;
+  health: number | null;
+  armor: number | null;
+}
+
+interface State {
+  profile: Profile;
+  equipped: Equipped;
+  bagItems: GearItem[];
+  extra: Partial<Stats>;
+  enc: EncSettings;
+  accuracy: number;
+  importWarnings: string[];
+  tab: string;
+}
+
+const PRESETS: Record<EncounterPreset, string> = {
+  questen: 'Questen (10 Mobs am Stück, mit Trinken)',
+  mob: 'Einzelner Mob',
+  elite: 'Elite',
+  boss: 'Dungeon-Boss',
+  raidboss: 'Raid-Boss (+3, von hinten)',
+};
+
+function encDefaults(preset: EncounterPreset, level: number, diff: number): EncSettings {
+  const e = makeEncounter(preset, level, diff);
+  return {
+    preset, diff, duration: e.duration, behind: e.behind, attacksYou: e.targetAttacksYou,
+    chainCount: e.chainCount ?? 10, chainGap: e.chainGap ?? 4, health: null, armor: null,
+  };
+}
+
+function fromExport(json: string, keep?: State): State {
+  const r = importExport(json);
+  const p = r.profile;
+  p.buffs = keep?.profile.buffs ?? (p.level >= 38 ? ['strengthOfEarth3'] : []);
+  p.consumables = keep?.profile.consumables ?? [];
+  p.imbue = keep?.profile.imbue ?? p.imbue;
+  return {
+    profile: p,
+    equipped: r.equipped,
+    bagItems: r.bagItems,
+    extra: {},
+    enc: keep?.enc ?? encDefaults('questen', p.level, 0),
+    accuracy: keep?.accuracy ?? 1,
+    importWarnings: r.warnings,
+    tab: keep?.tab ?? 'kampf',
+  };
+}
+
+const STORE = 'enhsim-state-v1';
+function load(): State {
+  try {
+    const s = localStorage.getItem(STORE);
+    if (s) return JSON.parse(s) as State;
+  } catch { /* ohne Speicher weiter */ }
+  return fromExport(JSON.stringify(defaultExport));
+}
+let state = load();
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* egal */ } };
+
+function encounter(): Encounter {
+  const s = state.enc;
+  const e = makeEncounter(s.preset, state.profile.level, s.preset === 'raidboss' ? 3 : s.diff);
+  e.duration = s.duration;
+  e.behind = s.behind;
+  e.targetAttacksYou = s.attacksYou;
+  if (s.preset === 'questen') { e.chainCount = s.chainCount; e.chainGap = s.chainGap; }
+  if (s.health) e.targetHealth = s.health;
+  if (s.armor) e.targetArmor = s.armor;
+  return e;
+}
+
+const simProfile = () => applyGear(state.profile, state.equipped, state.extra);
+function iterations(enc: Encounter) {
+  const base = enc.chainCount && enc.chainCount > 1 ? 600 : enc.kind === 'mob' ? 4000 : 1200;
+  return Math.round(base * state.accuracy);
+}
+
+// ------------------------------------------------------------------ Ergebnisse
+
+let lastSum: SimSummary | undefined;
+let weights: { baseDps: number; weights: WeightResult[] } | undefined;
+let rotations: RotationCandidate[] | undefined;
+let gearRes: GearOptResult | undefined;
+let busy: Record<string, string> = {};
+let simTimer = 0;
+
+function scheduleSim() {
+  clearTimeout(simTimer);
+  $('#dps').classList.add('stale');
+  simTimer = window.setTimeout(runSim, 200);
+}
+
+async function runSim() {
+  simRunner.reset();
+  const enc = encounter();
+  try {
+    lastSum = await simRunner.run<SimSummary>({ type: 'sim', profile: simProfile(), enc, iter: iterations(enc) });
+    renderResults();
+  } catch (e) {
+    if ((e as Error).message !== 'abgebrochen') showError(e);
+  }
+}
+
+function showError(e: unknown) {
+  $('#errors').textContent = `Fehler: ${(e as Error)?.message ?? e}`;
+}
+
+async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
+  busy[kind] = 'läuft …';
+  renderResults();
+  if (kind === 'gear') renderControls();
+  try {
+    const r = await heavyRunner.run<T>(job, (n) => { busy[kind] = n; const el = document.getElementById(`busy-${kind}`); if (el) el.textContent = n; });
+    done(r);
+  } catch (e) { showError(e); }
+  delete busy[kind];
+  renderResults();
+  if (kind === 'gear') renderControls();
+}
+
+// ------------------------------------------------------------------ Darstellung: Kopf und Ergebnisse
+
+const STAT_LABEL: Record<string, string> = {
+  str: 'Stärke', agi: 'Beweglichkeit', sta: 'Ausdauer', int: 'Intelligenz', spi: 'Willenskraft', ap: 'Angriffskraft',
+  crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
+  spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %',
+};
+
+const ABILITY_LABEL: Record<string, string> = {
+  rageOfTheFarseer: 'Rage of the Farseer', bloodFury: 'Blood Fury', berserking: 'Berserking', stormstrike: 'Stormstrike',
+  earthShockSS: 'Earth Shock (nur mit Stormstrike-Buff)', earthShock: 'Earth Shock', flameShock: 'Flame Shock',
+  lightningShield: 'Lightning Shield', searingTotem: 'Searing Totem', fireNova: 'Fire Nova Totem',
+  maelstromBolt5: 'Lightning Bolt bei 5 Maelstrom', maelstromBolt4: 'Lightning Bolt bei 4 Maelstrom', maelstromBolt3: 'Lightning Bolt bei 3 Maelstrom',
+};
+
+function capsRows(sum: SimSummary, enc: Encounter): string {
+  const st = sum.stats;
+  const lvl = state.profile.level;
+  const d = (enc.targetLevel - lvl) * 5;
+  const baseMiss = (d > 10 ? 5 + d * 0.2 : 5 + d * 0.1) + (d > 10 ? 1 : 0);
+  const spellMiss = (1 - spellHitChance(lvl, enc.targetLevel, 0)) * 100;
+  const spellCap = Math.max(0, spellMiss - 1);
+  const t = attackTable({ attackerLevel: lvl, targetLevel: enc.targetLevel, hitPct: st.meleeHit, critPct: st.meleeCrit, expertise: st.expertise, behind: enc.behind, white: true });
+  const avoid = (5 + d * 0.1);
+  const expCap = avoid; // in % weniger Dodge/Parry
+  const expNow = st.expertise * COMBAT_CONSTANTS.expertisePerPoint;
+  const critCap = 100 * (1 - t.miss - t.dodge - t.parry - t.glance);
+  const row = (name: string, now: number, cap: number, note: string) => {
+    const pct = cap > 0 ? Math.min(100, (100 * now) / cap) : 100;
+    const done = now >= cap - 1e-6;
+    return `<tr><th>${name}</th><td class="num">${fmt(now, 1)} %</td><td class="num">${fmt(cap, 1)} %</td>
+      <td><div class="meter ${done ? 'full' : ''}"><i style="width:${pct}%"></i></div></td><td class="note">${note}</td></tr>`;
+  };
+  return [
+    row('Nahkampf-Hit', st.meleeHit, baseMiss, st.meleeHit >= baseMiss ? 'erreicht, mehr Hit bringt nichts' : `noch ${fmt(baseMiss - st.meleeHit, 1)} % bis zum Cap`),
+    row('Zauber-Hit', st.spellHit, spellCap, st.spellHit >= spellCap ? 'erreicht' : `noch ${fmt(spellCap - st.spellHit, 1)} %, 1 % Fehlschlag bleibt immer`),
+    row(enc.behind ? 'Expertise (Ausweichen)' : 'Expertise (Ausweichen + Parieren)', expNow, expCap, 'Forever-Mechanik noch nicht bestätigt'),
+    row('Krit (weiße Schläge)', st.meleeCrit, critCap, st.meleeCrit >= critCap ? 'Krit-Cap erreicht' : 'kein Cap in Sicht'),
+  ].join('');
+}
+
+function renderResults() {
+  const sum = lastSum;
+  const enc = encounter();
+  const p = state.profile;
+  const head = $('#who');
+  const w = state.equipped.mainHand?.name ?? `${p.weapon.min}-${p.weapon.max} / ${p.weapon.speed}`;
+  head.textContent = `${raceName(p.race)} · Level ${p.level} · ${w}`;
+  $('#scenario').textContent = `${PRESETS[state.enc.preset]} · Gegner Level ${enc.targetLevel}${enc.behind ? ' · von hinten' : ' · von vorne'}`;
+  if (!sum) return;
+  $('#dps').classList.remove('stale');
+  $('#dps-num').textContent = fmt(sum.dps, 1);
+  $('#dps-mini').textContent = `${fmt(sum.dps, 1)} ± ${fmt(sum.dpsStdErr * 1.96, 1)}`;
+  $('#dps-err').textContent = `± ${fmt(sum.dpsStdErr * 1.96, 1)}`;
+  const facts: string[] = [];
+  if (enc.chainCount && enc.chainCount > 1) facts.push(`${fmt(sum.drinkAvg, 1)} s Trinken pro ${enc.chainCount} Mobs`);
+  else facts.push(`Kampf Ø ${fmt(sum.avgDuration, 1)} s`);
+  facts.push(`Mana-Tiefstand ${Math.round(sum.manaMinAvg)} / ${Math.round(sum.stats.maxMana)}`);
+  $('#dps-facts').textContent = facts.join(' · ');
+
+  // Schaden nach Quelle
+  const src = Object.entries(sum.bySource).filter(([, v]) => v.damage > 0).sort((a, b) => b[1].damage - a[1].damage);
+  const total = src.reduce((a, [, v]) => a + v.damage, 0);
+  const max = src[0]?.[1].damage ?? 1;
+  $('#sources').innerHTML = src.map(([k, v]) => `
+    <div class="bar"><span class="lbl">${esc(k)}</span>
+      <span class="track"><i style="width:${(100 * v.damage) / max}%"></i></span>
+      <span class="val">${fmt((100 * v.damage) / total, 1)} %</span>
+      <span class="sub">${fmt(v.count, 1)}× · Krit ${fmt(v.count ? (100 * v.crits) / v.count : 0, 0)} %</span></div>`).join('');
+
+  const st = sum.stats;
+  const facts2: [string, string][] = [
+    ['Angriffskraft', fmt(st.ap, 0)], ['Krit', `${fmt(st.meleeCrit, 2)} %`], ['Hit', `${fmt(st.meleeHit, 1)} %`],
+    ['Zauberschaden Natur', fmt(st.spNature, 0)], ['Zauberkrit', `${fmt(st.spellCrit, 2)} %`], ['Zauber-Hit', `${fmt(st.spellHit, 1)} %`],
+    ['Stärke', fmt(st.str, 0)], ['Beweglichkeit', fmt(st.agi, 0)], ['Intelligenz', fmt(st.int, 0)],
+    ['Willenskraft', fmt(st.spi, 0)], ['Mana', fmt(st.maxMana, 0)], ['Regeneration', `${fmt(st.spiritRegen + st.mp5 / 5, 1)}/s`],
+  ];
+  $('#charstats').innerHTML = facts2.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  $('#caps').innerHTML = capsRows(sum, enc);
+  const warn = [...state.importWarnings.filter((x) => !/Talent „/.test(x)), ...sum.warnings];
+  $('#warnings').innerHTML = warn.map((x) => `<li>${esc(x)}</li>`).join('');
+  $('#warnbox').hidden = warn.length === 0;
+
+  // Stat Weights
+  const wb = $('#weights');
+  if (busy.weights) wb.innerHTML = `<p class="busy" id="busy-weights">${esc(busy.weights)}</p>`;
+  else if (weights) {
+    const rows = [...weights.weights].sort((a, b) => b.perAp - a.perAp);
+    const maxW = Math.max(...rows.map((r) => r.perAp), 1);
+    wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">in AP</th><th></th></tr></thead><tbody>${rows.map((r) => `
+      <tr><th>${STAT_LABEL[r.stat] ?? r.stat}</th><td class="num">${fmt(r.dpsPerPoint, 3)} <small>± ${fmt(r.stdErr * 1.96, 3)}</small></td>
+      <td class="num"><b>${fmt(r.perAp, 2)}</b></td><td class="wbar"><i style="width:${Math.max(0, (100 * r.perAp) / maxW)}%"></i></td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">Krit, Hit, Zauber-Hit und Expertise pro 1 %, alles andere pro Punkt. Gerechnet für das eingestellte Szenario.</p>`;
+  } else wb.innerHTML = '<p class="hint">Rechnet jeden Wert mit denselben Zufallszahlen nach, dauert ein paar Sekunden.</p>';
+
+  // Rotation
+  const rot = (state.profile.rotation?.length ? state.profile.rotation : DEFAULT_ROTATION) as string[];
+  const avail = availableAbilities(simProfile(), enc) as string[];
+  $('#rotation-now').innerHTML = rot.filter((a) => avail.includes(a)).map((a) => `<li>${ABILITY_LABEL[a] ?? a}</li>`).join('');
+  $('#rotation-custom').hidden = !state.profile.rotation?.length;
+  const rb = $('#rotations');
+  if (busy.rotation) rb.innerHTML = `<p class="busy" id="busy-rotation">${esc(busy.rotation)}</p>`;
+  else if (rotations) {
+    rb.innerHTML = rotations.map((r, i) => `<div class="rot"><div><b>${fmt(r.dps, 1)} DPS</b> <small>± ${fmt(r.stdErr * 1.96, 1)}</small>
+      <p>${r.rotation.map((a) => ABILITY_LABEL[a] ?? a).join(' › ') || 'nur Auto-Attack'}</p></div>
+      <button class="ghost" data-rot="${i}">Übernehmen</button></div>`).join('');
+  } else rb.innerHTML = '';
+}
+
+// ------------------------------------------------------------------ Darstellung: Eingaben
+
+const RACES: [Race, string][] = [['orc', 'Orc'], ['tauren', 'Tauren'], ['troll', 'Troll'], ['dwarf', 'Zwerg'], ['skyborne', 'Skyborne']];
+const raceName = (r: Race) => RACES.find(([k]) => k === r)?.[1] ?? r;
+const IMBUES: [Imbue, string][] = [['rockbiter', 'Rockbiter Weapon'], ['windfury', 'Windfury Weapon'], ['flametongue', 'Flametongue Weapon'], ['none', 'keine']];
+
+const num = (id: string, label: string, value: number | null, attrs = '', unit = '') =>
+  `<label class="f"><span>${label}</span><span class="in"><input id="${id}" type="number" inputmode="decimal" value="${value ?? ''}" ${attrs}>${unit ? `<em>${unit}</em>` : ''}</span></label>`;
+const sel = (id: string, label: string, opts: [string, string][], value: string) =>
+  `<label class="f"><span>${label}</span><select id="${id}">${opts.map(([k, v]) => `<option value="${esc(k)}" ${k === value ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+const chk = (id: string, label: string, on: boolean) => `<label class="c"><input id="${id}" type="checkbox" ${on ? 'checked' : ''}><span>${label}</span></label>`;
+
+function tabKampf(): string {
+  const s = state.enc;
+  return `
+    ${sel('enc-preset', 'Szenario', Object.entries(PRESETS) as [string, string][], s.preset)}
+    <div class="row">
+      ${s.preset === 'raidboss' ? '' : num('enc-diff', 'Gegner-Level relativ', s.diff, 'min="-10" max="5" step="1"')}
+      ${num('enc-duration', s.preset === 'mob' || s.preset === 'questen' || s.preset === 'elite' ? 'Max. Kampfdauer' : 'Kampfdauer', s.duration, 'min="10" max="900" step="5"', 's')}
+    </div>
+    ${s.preset === 'questen' ? `<div class="row">${num('enc-chain', 'Mobs am Stück', s.chainCount, 'min="1" max="40"')}${num('enc-gap', 'Laufweg zwischen Mobs', s.chainGap, 'min="0" max="60"', 's')}</div>` : ''}
+    <div class="row">
+      ${num('enc-health', 'Gegner-Leben (leer = Schätzung)', s.health, 'min="0" step="100"')}
+      ${num('enc-armor', 'Gegner-Rüstung (leer = Schätzung)', s.armor, 'min="0" step="100"')}
+    </div>
+    ${chk('enc-behind', 'Hinter dem Gegner (kein Parieren)', s.behind)}
+    ${chk('enc-attacks', 'Gegner greift dich an (Lightning Shield)', s.attacksYou)}
+    ${sel('acc', 'Genauigkeit', [['0.5', 'Schnell'], ['1', 'Normal'], ['3', 'Genau (langsamer)']], String(state.accuracy))}`;
+}
+
+function tabChar(): string {
+  const p = state.profile;
+  const kr = p.knownRanks ?? {};
+  return `
+    <div class="row">
+      ${num('p-level', 'Level', p.level, 'min="1" max="60"')}
+      ${sel('p-race', 'Rasse', RACES, p.race)}
+    </div>
+    ${sel('p-imbue', 'Waffen-Imbue', IMBUES, p.imbue)}
+    ${chk('p-pull', 'Kampf mit Lightning Bolt eröffnen', !!p.pullWithLightningBolt)}
+    <h4>Gelernte Ränge</h4>
+    <p class="hint">Aus dem Export. In Forever gibt es höhere Ränge teils nur über Tafeln.</p>
+    <div class="ranks">${Object.entries(kr).map(([k, v]) => `<span>${esc(k)} <b>${v || '–'}</b></span>`).join('') || '<span>alle Ränge bis zum Level</span>'}</div>`;
+}
+
+function talentPoints() {
+  const used = Object.values(state.profile.talents).reduce((a, b) => a + b, 0);
+  const avail = Math.max(0, state.profile.level - 9) + (state.profile.bonusTalentPoints ?? 0);
+  return { used, avail };
+}
+
+function tabTalente(): string {
+  const trees: Record<string, string> = { elemental: 'Elementar', enhancement: 'Verstärkung', restoration: 'Wiederherstellung' };
+  const { used, avail } = talentPoints();
+  return `
+    <p class="tp" id="tp">${used} von ${avail} Punkten vergeben</p>
+    ${num('p-bonus', 'Bonus-Talentpunkte (Legacy)', p0(state.profile.bonusTalentPoints), 'min="0" max="20"')}
+    ${Object.entries(trees).map(([tree, name]) => `<h4>${name}</h4><div class="talents">${Object.entries(TALENTS).filter(([, t]) => t.tree === tree).map(([id, t]) => `
+      <label class="tal ${(state.profile.talents[id] ?? 0) > 0 ? 'on' : ''}"><span>${esc(t.name)}</span>
+        <span class="in"><input type="number" data-talent="${id}" min="0" max="${t.maxRank}" value="${state.profile.talents[id] ?? 0}"><em>/ ${t.maxRank}</em></span></label>`).join('')}</div>`).join('')}
+    <p class="hint">Nur Talente, die den Schaden beeinflussen oder vom Sim erkannt werden.</p>`;
+}
+const p0 = (x: number | undefined) => x ?? 0;
+
+function statLine(s: Partial<Stats>): string {
+  const short: Record<string, string> = { str: 'Str', agi: 'Agi', sta: 'Sta', int: 'Int', spi: 'Wil', ap: 'AP', crit: '% Krit', hit: '% Hit', spellPower: 'ZS', natureSpellPower: 'Natur', fireSpellPower: 'Feuer', spellCrit: '% ZKrit', spellHit: '% ZHit', mp5: 'mp5', expertise: 'Exp' };
+  return Object.entries(s).filter(([, v]) => v).map(([k, v]) => `${k === 'crit' || k === 'hit' || k === 'spellCrit' || k === 'spellHit' ? fmt(v as number, 1) : v} ${short[k] ?? k}`).join(', ');
+}
+
+function itemOptions(slot: GearSlot): GearItem[] {
+  const all = [...Object.values(state.equipped).filter((x): x is GearItem => !!x), ...state.bagItems];
+  const seen = new Set<string>();
+  return all.filter((it) => slotsFor(it.kind).includes(slot) && !seen.has(it.key) && seen.add(it.key));
+}
+
+function tabGear(): string {
+  const g = gearRes;
+  const bagCount = state.bagItems.length;
+  const optimizer = busy.gear
+    ? `<p class="busy" id="busy-gear">${esc(busy.gear)}</p>`
+    : g ? `<div class="gearres"><p><b>${g.changes.length ? `+${fmt(g.bestDps - g.baseDps, 1)} DPS` : 'Dein Gear ist schon das beste'}</b>
+        ${g.changes.length ? `(${fmt(g.baseDps, 1)} → ${fmt(g.bestDps, 1)})` : ''} · ${g.evaluated} Kombinationen</p>
+        ${g.changes.map((c) => `<p class="chg"><span>${SLOT_LABELS[c.slot]}</span> ${esc(c.from?.name ?? 'leer')} → <b>${esc(c.to?.name ?? 'leer')}</b></p>`).join('')}
+        ${g.changes.length ? '<button id="gear-apply">Übernehmen</button>' : ''}</div>` : '';
+  return `
+    <div class="opt"><button id="gear-opt" ${busy.gear ? 'disabled' : ''}>Bestes Gear aus Taschen</button>
+      <span class="hint">${bagCount} anlegbare Items aus Taschen und Bank${bagCount === 0 ? ' (Addon 0.4 exportieren)' : ''}</span></div>
+    ${optimizer}
+    <div class="scroll"><table class="gear"><tbody>${GEAR_SLOTS.map((slot) => {
+      const cur = state.equipped[slot];
+      const opts = itemOptions(slot);
+      return `<tr><th>${SLOT_LABELS[slot]}</th><td>
+        <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select>
+        <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
+    }).join('')}</tbody></table></div>
+    <h4>Item von Hand hinzufügen</h4>
+    <p class="hint">Tooltip-Text einfügen, eine Zeile pro Tooltip-Zeile. Erste Zeile ist der Name, Typ als „Head“, „Two-Hand | Axe“ usw.</p>
+    <textarea id="item-text" rows="5" placeholder="Helm of Exile&#10;Head | Mail&#10;+11 Agility&#10;+18 Intellect"></textarea>
+    <button class="ghost" id="item-add">Zur Auswahl hinzufügen</button>
+    <h4>Korrektur auf die Gear-Werte</h4>
+    <div class="row3">${(['str', 'agi', 'int', 'spi', 'ap', 'crit', 'hit', 'spellPower', 'mp5'] as (keyof Stats)[]).map((k) => num(`x-${k}`, STAT_LABEL[k]?.replace(' 1 %', ' %') ?? k, state.extra[k] ?? 0, 'step="1"')).join('')}</div>`;
+}
+
+function tabBuffs(): string {
+  const cats = Object.keys(BUFF_CATEGORY_LABELS) as BuffCategory[];
+  const all: [string, BuffDef, 'buffs' | 'consumables'][] = [
+    ...Object.entries(BUFFS).map(([k, d]) => [k, d, 'buffs'] as [string, BuffDef, 'buffs']),
+    ...Object.entries(CONSUMABLES).map(([k, d]) => [k, d, 'consumables'] as [string, BuffDef, 'consumables']),
+  ];
+  const active = new Set([...state.profile.buffs, ...state.profile.consumables]);
+  return cats.map((cat) => {
+    const groups = new Map<string, [string, BuffDef, 'buffs' | 'consumables'][]>();
+    for (const e of all.filter(([, d]) => d.cat === cat)) {
+      const g = e[1].group ?? e[0];
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g)!.push(e);
+    }
+    return `<h4>${BUFF_CATEGORY_LABELS[cat]}</h4><div class="buffs">${[...groups.entries()].map(([g, list]) => {
+      if (list.length === 1) {
+        const [id, d, where] = list[0];
+        return `<label class="c"><input type="checkbox" data-buff="${id}" data-where="${where}" ${active.has(id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`;
+      }
+      const cur = list.find(([id]) => active.has(id))?.[0] ?? '';
+      const title = g === 'food' ? 'Essen' : list[0][1].name.replace(/ R\d+$/, '').replace(/ \(.*$/, '');
+      return `<label class="f"><span>${esc(title)}</span><select data-group="${g}" data-where="${list[0][2]}">
+        <option value="">keins</option>${list.map(([id, d]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(d.name)}${d.minLevel > 1 ? ` · ab ${d.minLevel}` : ''}</option>`).join('')}</select></label>`;
+    }).join('')}</div>`;
+  }).join('') + '<p class="hint">Gruppen- und Raidbuffs haben das Lernlevel des Zaubernden. Werte sind Classic-Werte, solange Forever-Tooltips fehlen.</p>';
+}
+
+function tabImport(): string {
+  return `
+    <p>Im Spiel <code>/enhexport</code> eingeben, im Fenster Strg+A und Strg+C, dann hier einfügen. Addon 0.4 exportiert auch Taschen und Bank (Bank einmal öffnen).</p>
+    <textarea id="import-text" rows="8" placeholder='{"exporter":"EnhSimExport", …}'></textarea>
+    ${chk('import-keep', 'Buffs und Kampfeinstellungen behalten', true)}
+    <button id="import-go">Importieren</button>
+    <p class="hint" id="import-msg"></p>
+    <h4>Zurücksetzen</h4>
+    <button class="ghost" id="reset">Beispiel-Schamanen laden (Troll 52)</button>`;
+}
+
+const TABS: [string, string, () => string][] = [
+  ['kampf', 'Kampf', tabKampf], ['char', 'Charakter', tabChar], ['talente', 'Talente', tabTalente],
+  ['gear', 'Gear', tabGear], ['buffs', 'Buffs', tabBuffs], ['import', 'Import', tabImport],
+];
+
+function renderControls() {
+  $('#tabs').innerHTML = TABS.map(([id, name]) => `<button role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${name}</button>`).join('');
+  const t = TABS.find(([id]) => id === state.tab) ?? TABS[0];
+  $('#panel').innerHTML = t[2]();
+}
+
+// ------------------------------------------------------------------ Eingaben verarbeiten
+
+function changed(opts: { controls?: boolean } = {}) {
+  save();
+  if (opts.controls) renderControls();
+  weights = undefined;
+  rotations = undefined;
+  gearRes = undefined;
+  renderResults();
+  scheduleSim();
+}
+
+const numVal = (el: HTMLInputElement) => (el.value.trim() === '' ? null : Number(el.value.replace(',', '.')));
+
+function onInput(e: Event) {
+  const el = e.target as HTMLInputElement & HTMLSelectElement;
+  const id = el.id;
+  const s = state.enc;
+  const p = state.profile;
+  if (el.dataset.tab) return;
+  if (id === 'enc-preset') {
+    state.enc = encDefaults(el.value as EncounterPreset, p.level, s.diff);
+    return changed({ controls: true });
+  }
+  if (id === 'enc-diff') { s.diff = numVal(el) ?? 0; return changed(); }
+  if (id === 'enc-duration') { s.duration = Math.max(5, numVal(el) ?? 60); return changed(); }
+  if (id === 'enc-chain') { s.chainCount = Math.max(1, Math.round(numVal(el) ?? 10)); return changed(); }
+  if (id === 'enc-gap') { s.chainGap = Math.max(0, numVal(el) ?? 4); return changed(); }
+  if (id === 'enc-health') { s.health = numVal(el); return changed(); }
+  if (id === 'enc-armor') { s.armor = numVal(el); return changed(); }
+  if (id === 'enc-behind') { s.behind = el.checked; return changed(); }
+  if (id === 'enc-attacks') { s.attacksYou = el.checked; return changed(); }
+  if (id === 'acc') { state.accuracy = Number(el.value); return changed(); }
+  if (id === 'p-level') { p.level = Math.min(60, Math.max(1, Math.round(numVal(el) ?? p.level))); return changed({ controls: true }); }
+  if (id === 'p-race') { p.race = el.value as Race; return changed(); }
+  if (id === 'p-imbue') { p.imbue = el.value as Imbue; return changed(); }
+  if (id === 'p-pull') { p.pullWithLightningBolt = el.checked; return changed(); }
+  if (id === 'p-bonus') { p.bonusTalentPoints = Math.max(0, numVal(el) ?? 0); updateTp(); return changed(); }
+  if (el.dataset.talent) {
+    const t = TALENTS[el.dataset.talent];
+    const v = Math.max(0, Math.min(t.maxRank, Math.round(numVal(el) ?? 0)));
+    el.value = String(v);
+    if (v > 0) p.talents[el.dataset.talent] = v; else delete p.talents[el.dataset.talent];
+    el.closest('.tal')?.classList.toggle('on', v > 0);
+    updateTp();
+    return changed();
+  }
+  if (el.dataset.slot) {
+    const slot = el.dataset.slot as GearSlot;
+    const it = itemOptions(slot).find((x) => x.key === el.value);
+    for (const other of GEAR_SLOTS) if (other !== slot && it && state.equipped[other]?.key === it.key) delete state.equipped[other];
+    if (it) state.equipped[slot] = it; else delete state.equipped[slot];
+    if (slot === 'mainHand' && it?.kind === 'twoHand') delete state.equipped.offHand;
+    return changed({ controls: true });
+  }
+  if (id.startsWith('x-')) { state.extra[id.slice(2) as keyof Stats] = numVal(el) ?? 0; return changed(); }
+  if (el.dataset.buff) {
+    const list = el.dataset.where === 'buffs' ? p.buffs : p.consumables;
+    const i = list.indexOf(el.dataset.buff);
+    if (el.checked && i < 0) list.push(el.dataset.buff);
+    if (!el.checked && i >= 0) list.splice(i, 1);
+    return changed();
+  }
+  if (el.dataset.group) {
+    const where = el.dataset.where as 'buffs' | 'consumables';
+    const defs = where === 'buffs' ? BUFFS : CONSUMABLES;
+    p[where] = p[where].filter((id) => defs[id]?.group !== el.dataset.group);
+    if (el.value) p[where].push(el.value);
+    return changed();
+  }
+}
+
+function updateTp() {
+  const { used, avail } = talentPoints();
+  const el = document.getElementById('tp');
+  if (el) { el.textContent = `${used} von ${avail} Punkten vergeben`; el.classList.toggle('over', used > avail); }
+}
+
+function onClick(e: Event) {
+  const el = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!el) return;
+  if (el.dataset.tab) { state.tab = el.dataset.tab; save(); renderControls(); return; }
+  const enc = encounter();
+  const iter = iterations(enc);
+  switch (el.id) {
+    case 'weights-go':
+      return void heavy<typeof weights>('weights', { type: 'weights', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)) }, (r) => { weights = r; });
+    case 'rotation-go':
+      return void heavy<RotationCandidate[]>('rotation', { type: 'rotation', profile: simProfile(), enc, iter }, (r) => { rotations = r; });
+    case 'rotation-reset':
+      delete state.profile.rotation; return changed();
+    case 'gear-opt': {
+      // Profil ohne Gear: der Optimierer setzt die Items selbst ein
+      return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra }, (r) => { gearRes = r; });
+    }
+    case 'gear-apply':
+      if (gearRes) { state.equipped = gearRes.equipped; gearRes = undefined; changed({ controls: true }); }
+      return;
+    case 'item-add': {
+      const txt = ($('#item-text') as HTMLTextAreaElement).value.split('\n').map((l) => l.trim()).filter(Boolean);
+      const it = parseItem({ tooltip: txt, where: 'manual', level: state.profile.level, index: Date.now() });
+      if (!it) { showError(new Error('Item-Typ nicht erkannt. Zweite Zeile z. B. „Head | Mail“ oder „Two-Hand | Axe“.')); return; }
+      state.bagItems.push(it); save(); renderControls(); $('#errors').textContent = '';
+      return;
+    }
+    case 'import-go': {
+      const txt = ($('#import-text') as HTMLTextAreaElement).value.trim();
+      try {
+        const keep = ($('#import-keep') as HTMLInputElement).checked;
+        state = fromExport(txt, keep ? state : undefined);
+        state.tab = 'import';
+        changed({ controls: true });
+        $('#import-msg').textContent = `Importiert: Level ${state.profile.level}, ${Object.keys(state.equipped).length} Items angelegt, ${state.bagItems.length} in Taschen/Bank.`;
+      } catch (err) { $('#import-msg').textContent = `Konnte den Text nicht lesen: ${(err as Error).message}`; }
+      return;
+    }
+    case 'reset':
+      state = fromExport(JSON.stringify(defaultExport)); return changed({ controls: true });
+  }
+  if (el.dataset.rot && rotations) {
+    state.profile.rotation = rotations[Number(el.dataset.rot)].rotation;
+    rotations = undefined;
+    changed();
+  }
+}
+
+// ------------------------------------------------------------------ Start
+
+function start() {
+  const panel = $('#controls');
+  panel.addEventListener('change', onInput);
+  document.addEventListener('click', onClick);
+  // Alte Zustände ohne neue Felder reparieren
+  state.extra ??= {};
+  state.bagItems ??= [];
+  state.tab ??= 'kampf';
+  for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;
+  renderControls();
+  renderResults();
+  runSim();
+}
+start();

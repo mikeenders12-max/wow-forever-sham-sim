@@ -232,6 +232,80 @@ local function collectTalents(d)
   return talents
 end
 
+
+-- Taschen und Bank: nur anlegbare Items (für den Gear-Optimierer) ------------------
+local function infoLines(info)
+  if type(info) ~= "table" or not info.lines then return nil end
+  local lines = {}
+  for _, l in ipairs(info.lines) do
+    local lt, rt = l.leftText, l.rightText
+    if lt and lt ~= "" then lines[#lines + 1] = (rt and rt ~= "") and (lt .. " | " .. rt) or lt end
+  end
+  return #lines > 0 and lines or nil
+end
+
+local function equipLoc(link)
+  local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+  local r = safeAll(fn, link)
+  return r[4]
+end
+
+local function isEquippable(link)
+  local fn = (C_Item and C_Item.IsEquippableItem) or IsEquippableItem
+  local ok = safe(fn, link)
+  if ok == nil then
+    local loc = equipLoc(link)
+    return loc ~= nil and loc ~= "" and loc ~= "INVTYPE_BAG" and loc ~= "INVTYPE_NON_EQUIP_IGNORE"
+  end
+  return ok
+end
+
+local SKIP_LOC = { INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_TABARD = true, INVTYPE_BODY = true, INVTYPE_AMMO = true, INVTYPE_NON_EQUIP_IGNORE = true }
+
+local function scanBag(bag, out, where)
+  local numFn = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+  local n = safe(numFn, bag) or 0
+  for slot = 1, n do
+    local link = safe((C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink, bag, slot)
+    if link and isEquippable(link) then
+      local loc = equipLoc(link)
+      if loc and not SKIP_LOC[loc] then
+        local tip
+        if C_TooltipInfo and C_TooltipInfo.GetBagItem then tip = infoLines(safe(C_TooltipInfo.GetBagItem, bag, slot)) end
+        if not tip and scan.SetBagItem then tip = tooltipLines(scan.SetBagItem, bag, slot) end
+        out[#out + 1] = { link = link:match("item:([%-?%d:]+)"), equipLoc = loc, where = where, tooltip = tip }
+      end
+    end
+  end
+end
+
+local function collectBags()
+  local items = {}
+  for bag = 0, 4 do scanBag(bag, items, "bag") end
+  return items
+end
+
+local function collectBank()
+  local items = {}
+  scanBag(BANK_CONTAINER or -1, items, "bank")
+  local first = (NUM_BAG_SLOTS or 4) + 1
+  local last = first + (NUM_BANKBAGSLOTS or 6) - 1
+  for bag = first, last do scanBag(bag, items, "bank") end
+  return items
+end
+
+-- Bankinhalt merken, wenn die Bank offen ist (die Bank ist sonst nicht lesbar)
+local bankWatcher = CreateFrame("Frame")
+bankWatcher:RegisterEvent("BANKFRAME_OPENED")
+bankWatcher:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
+bankWatcher:SetScript("OnEvent", function()
+  local ok, items = pcall(collectBank)
+  if ok and #items > 0 then
+    EnhSimExportDB = EnhSimExportDB or {}
+    EnhSimExportDB.bank = items
+  end
+end)
+
 -- Datensammlung ----------------------------------------------------------------
 local STAT_NAMES = { "str", "agi", "sta", "int", "spi" }
 local SLOTS = {
@@ -241,7 +315,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.3.0", debug = {} }
+  local d = { exporter = ADDON, version = "0.4.0", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")
@@ -297,6 +371,9 @@ local function collect()
       }
     end
   end
+
+  d.bags = collectBags()
+  d.bank = (EnhSimExportDB and EnhSimExportDB.bank) or {}
 
   d.talents = collectTalents(d)
   d.spells = collectSpells(d)
@@ -364,6 +441,8 @@ SlashCmdList["ENHSIMEXPORT"] = function()
     return
   end
   local json = encode(result)
-  EnhSimExportDB = { last = json, time = time and time() }
+  EnhSimExportDB = EnhSimExportDB or {}
+  EnhSimExportDB.last = json
+  EnhSimExportDB.time = time and time()
   show(json)
 end

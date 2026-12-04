@@ -1,0 +1,181 @@
+<title>Enhancement-Sim Forever</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a precise tool for one player, dense and calm
+   IDEA a character sheet beside a combat meter, in the Shaman's own class blue with lightning-yellow highlights
+   PICTURE the live DPS figure with the damage-by-source meter bars, recomputed on every change
+   COLOUR class-blue band #0062c4, white ground, ink #0d1b2e, lightning #ffc400 for caps reached and the key figure; night #0a1220
+   TYPE Barlow Condensed for figures and headings + Inter for text
+   LAYOUT laptop: blue band with title and DPS across the top, controls left (tabs), results right; phone: band, slim sticky DPS, controls, results */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1220);--surface:light-dark(#f3f6fa,#111c2e);--line:light-dark(#d9e1ec,#22324b);--ink:light-dark(#0d1b2e,#e6edf7);--mute:light-dark(#53627a,#9aabc4);--blue:light-dark(#0062c4,#3d9bff);--band:light-dark(#0062c4,#0b3a73);--bandink:#ffffff;--gold:light-dark(#b88a00,#ffcf33);--goldfill:#ffc400;--warn:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+h1,h2,h3,h4,.fig{font-family:"Barlow Condensed",Inter,sans-serif}
+.wrap{max-width:1320px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.band{background:var(--band);color:var(--bandink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 22px);padding-bottom:22px}
+.band .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 32px;align-items:end}
+.band h1{font-size:clamp(32px,4.4vw,48px);line-height:1.02;letter-spacing:-.01em;margin:0;font-weight:700}
+.band p{margin:6px 0 0;opacity:.9}
+#dps{text-align:right;transition:opacity .2s}
+#dps.stale{opacity:.55}
+#dps .fig{font-size:clamp(54px,7vw,84px);font-weight:700;line-height:.9;color:var(--goldfill);white-space:nowrap}
+#dps .fig small{font-size:.32em;color:var(--bandink);font-weight:500;margin-left:6px}
+#dps-err{font-family:"Barlow Condensed";font-size:20px;opacity:.85;margin-left:8px}
+#dps-facts{font-size:14px;opacity:.9;margin-top:6px}
+.sticky{display:none}
+main.wrap{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:28px;padding-block:24px 48px;align-items:start}
+#controls{position:sticky;top:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
+#tabs{display:flex;flex-wrap:wrap;gap:0;padding:8px 8px 0;border-bottom:1px solid var(--line)}
+#tabs button{font:600 14px Inter,sans-serif;background:none;border:0;color:var(--mute);padding:9px 7px 10px;border-bottom:3px solid transparent;cursor:pointer;min-height:40px}
+#tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--blue)}
+#panel{padding:14px 16px 20px;overflow:auto}
+.f{display:grid;gap:4px;margin-bottom:12px}
+.f>span:first-child{font-size:13px;color:var(--mute)}
+.in{display:flex;align-items:center;gap:6px}
+.in em{font-style:normal;color:var(--mute);font-size:13px;white-space:nowrap}
+input[type=number],select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+textarea{font:13px/1.4 ui-monospace,Menlo,monospace;resize:vertical;margin-bottom:8px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-offset:0}
+.row,.row3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.row3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.c{display:flex;gap:8px;align-items:center;margin:0 0 10px;cursor:pointer}
+.c input{width:18px;height:18px;accent-color:var(--blue)}
+h4{font-size:19px;margin:18px 0 8px;font-weight:600}
+button{font:600 15px Inter,sans-serif;background:var(--blue);color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;min-height:40px}
+button:hover{filter:brightness(1.1)}
+button:disabled{opacity:.5;cursor:wait}
+button.ghost{background:none;color:var(--blue);border:1px solid var(--blue)}
+.hint{color:var(--mute);font-size:13px;margin:6px 0 10px}
+code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.talents{display:grid;gap:4px}
+.tal{display:grid;grid-template-columns:minmax(0,1fr) 110px;align-items:center;gap:8px;padding:3px 0}
+.tal.on>span:first-child{font-weight:600}
+.tp{font:600 20px "Barlow Condensed",sans-serif;margin:0 0 10px}
+.tp.over{color:var(--warn)}
+.ranks{display:flex;flex-wrap:wrap;gap:6px}
+.ranks span{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:2px 8px;font-size:13px}
+.buffs .f{margin-bottom:8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th{font-size:13px;color:var(--mute);font-weight:500}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.gear th{width:96px;font-weight:500;color:var(--mute);font-size:13px}
+table.gear td{padding:6px 0}
+table.gear small{display:block;color:var(--mute);font-size:12.5px;margin-top:3px}
+.warn{color:var(--warn)}
+.opt{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
+.opt .hint{margin:0}
+.gearres{background:var(--bg);border:1px solid var(--gold);border-radius:8px;padding:10px 12px;margin-bottom:14px}
+.gearres p{margin:2px 0}
+.chg span{display:inline-block;min-width:88px;color:var(--mute);font-size:13px}
+.busy{color:var(--blue);font-weight:600}
+.busy::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--goldfill);margin-right:8px;animation:p 1s infinite alternate}
+@keyframes p{to{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.busy::before{animation:none}}
+section{margin-bottom:30px}
+section>header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;border-bottom:2px solid var(--ink);margin-bottom:12px;padding-bottom:4px}
+section h2{font-size:26px;margin:0;font-weight:700;line-height:1.1}
+.bar{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 62px;gap:2px 12px;align-items:center;padding:5px 0}
+.bar .lbl{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .track{height:14px;background:var(--surface);border-radius:2px;overflow:hidden}
+.bar .track i{display:block;height:100%;background:var(--blue)}
+.bar:first-child .track i{background:var(--goldfill)}
+.bar .val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.bar .sub{grid-column:2/4;font-size:12.5px;color:var(--mute);margin-top:-2px}
+#charstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+#charstats div{background:var(--bg);padding:8px 10px;display:flex;justify-content:space-between;gap:8px}
+#charstats span{color:var(--mute);font-size:13px}
+#charstats b{font:600 18px "Barlow Condensed",sans-serif;white-space:nowrap}
+.meter{height:10px;background:var(--surface);border:1px solid var(--line);border-radius:5px;overflow:hidden;min-width:70px}
+.meter i{display:block;height:100%;background:var(--blue)}
+.meter.full i{background:var(--goldfill)}
+td.note{color:var(--mute);font-size:13px}
+.wt small{color:var(--mute);font-size:12px}
+.wbar{width:30%}
+.wbar i{display:block;height:10px;background:var(--blue);border-radius:2px}
+.rot{display:flex;gap:12px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+.rot p{margin:2px 0 0;font-size:13.5px}
+ol#rotation-now{margin:0 0 10px;padding-left:22px;columns:2;column-gap:28px}
+ol#rotation-now li{padding:2px 0}
+#warnbox{border-left:3px solid var(--warn);padding:4px 12px;margin-bottom:24px}
+#warnbox ul{margin:4px 0;padding-left:18px;font-size:13.5px}
+#errors{color:var(--warn);font-weight:600}
+footer{color:var(--mute);font-size:13px;padding-bottom:32px}
+@media (max-width:900px){
+  main.wrap{grid-template-columns:minmax(0,1fr)}
+  #controls{position:static;max-height:none}
+  .sticky{display:flex;position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding:8px max(4vw,16px);padding-top:calc(8px + env(safe-area-inset-top,0px));justify-content:space-between;font:600 20px "Barlow Condensed",sans-serif}
+  .sticky b{color:var(--goldfill)}
+}
+@media (max-width:600px){
+  .band .wrap{grid-template-columns:minmax(0,1fr)}
+  #dps{text-align:left}
+  .bar{grid-template-columns:minmax(0,120px) minmax(0,1fr) 54px}
+  .row3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  ol#rotation-now{columns:1}
+  table{font-size:13px}
+  th,td{padding:6px 4px}
+  td.note{display:none}
+}
+</style>
+
+<div class="band"><div class="wrap">
+  <div>
+    <h1>Enhancement-Sim Forever</h1>
+    <p id="who">Troll · Level 52</p>
+    <p id="scenario"></p>
+  </div>
+  <div id="dps" class="stale">
+    <div class="fig"><span id="dps-num">…</span><small>DPS</small><span id="dps-err"></span></div>
+    <div id="dps-facts">rechnet …</div>
+  </div>
+</div></div>
+<div class="sticky" aria-hidden="true"><span>DPS</span><b id="dps-mini">…</b></div>
+
+<main class="wrap">
+  <aside id="controls">
+    <nav id="tabs" role="tablist"></nav>
+    <div id="panel"></div>
+  </aside>
+
+  <div id="results">
+    <p id="errors"></p>
+    <div id="warnbox" hidden><b>Hinweise</b><ul id="warnings"></ul></div>
+
+    <section>
+      <header><h2>Schaden nach Quelle</h2></header>
+      <div id="sources"></div>
+    </section>
+
+    <section>
+      <header><h2>Charakterwerte im Kampf</h2></header>
+      <div id="charstats"></div>
+    </section>
+
+    <section>
+      <header><h2>Caps gegen diesen Gegner</h2></header>
+      <div class="scroll"><table><thead><tr><th>Wert</th><th class="num">Du</th><th class="num">Cap</th><th></th><th></th></tr></thead><tbody id="caps"></tbody></table></div>
+      <p class="hint">Willenskraft hat kein festes Cap: beim Questen lohnt sie, bis du zwischen den Mobs nicht mehr trinken musst (Trinkzeit oben im Kopf).</p>
+    </section>
+
+    <section>
+      <header><h2>Stat Weights</h2><button id="weights-go">Berechnen</button></header>
+      <div id="weights"></div>
+    </section>
+
+    <section>
+      <header><h2>Rotation</h2><button id="rotation-go">Beste Rotation suchen</button></header>
+      <p class="hint">Aktuelle Priorität, von oben nach unten <span id="rotation-custom" hidden>(eigene Rotation · <button class="ghost" id="rotation-reset">Standard</button>)</span></p>
+      <ol id="rotation-now"></ol>
+      <div id="rotations"></div>
+    </section>
+
+    <footer>Werte mit Forever-Tooltips aus deinem Export geprüft, wo möglich; der Rest sind Classic-Werte oder Schätzungen. Gerechnet wird lokal in deinem Browser.</footer>
+  </div>
+</main>
+<script>/*__SCRIPT__*/</script>
