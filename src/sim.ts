@@ -94,6 +94,8 @@ class Fight {
   bloodFuryUntil = -1;
   berserkUntil = -1;
   dot = { until: -1, nextTick: Infinity, tick: 0 };
+  /** Laufende DoTs aus Waffen-Procs (je Proc einer) */
+  procDots: { name: string; until: number; nextTick: number; tick: number; interval: number }[] = [];
   totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
   sources: Record<string, SourceStats> = {};
 
@@ -222,13 +224,48 @@ class Fight {
       this.mwUntil = this.t + TE.maelstromDuration;
     }
     if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0.1, false, 1, 'fire');
-    const wf = this.s.windfury;
-    if (canProcWf && wf.source !== 'none' && this.rng.chance(wf.chance)) {
-      for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit('Windfury', false, wf.ap, false);
-      // Extra-Angriffe setzen den Schwungtimer zurück (Classic-Verhalten)
-      this.nextSwing = this.t + this.swingInterval();
+    this.weaponProcs();
+    // Windfury Weapon und Windfury Totem würfeln getrennt; pro Treffer löst höchstens einer aus
+    if (canProcWf) {
+      for (const [wf, name] of [[this.s.windfury, 'Windfury Weapon'], [this.s.windfuryTotem, 'Windfury Totem']] as const) {
+        if (wf.source === 'none' || !this.rng.chance(wf.chance)) continue;
+        for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit(name, false, wf.ap, false);
+        // Extra-Angriffe setzen den Schwungtimer zurück (Classic-Verhalten)
+        this.nextSwing = this.t + this.swingInterval();
+        break;
+      }
     }
     return res;
+  }
+
+  /** „Chance on hit“-Effekte der Waffe, Rate in Procs pro Minute */
+  weaponProcs() {
+    const w = this.p.weapon;
+    if (!w.procs?.length) return;
+    const chance = Math.min(1, ((this.p.weaponProcPpm ?? 1) * w.speed) / 60);
+    for (const pr of w.procs) {
+      if (!this.rng.chance(chance)) continue;
+      const name = `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
+      if (pr.kind === 'dot') {
+        const iv = pr.interval ?? 1;
+        const ticks = Math.max(1, Math.floor((pr.duration ?? 6) / iv));
+        // Physische Blutungen ignorieren Rüstung; Magie-DoTs müssen treffen
+        if (pr.school !== 'physical' && !this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) { this.miss(name); continue; }
+        const d = { name, until: this.t + (pr.duration ?? 6), nextTick: this.t + iv, tick: pr.min / ticks, interval: iv };
+        const i = this.procDots.findIndex((x) => x.name === name);
+        if (i >= 0) this.procDots[i] = d; else this.procDots.push(d);
+      } else if (pr.school === 'physical') {
+        this.deal(name, this.rng.range(pr.min, pr.max) * this.armorMult);
+      } else if (this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) {
+        this.deal(name, this.rng.range(pr.min, pr.max));
+      } else this.miss(name);
+    }
+  }
+
+  nextProcTick(): number {
+    let n = Infinity;
+    for (const d of this.procDots) if (d.nextTick < n) n = d.nextTick;
+    return n;
   }
 
   swingInterval(): number {
@@ -464,6 +501,7 @@ class Fight {
         this.enc.targetAttacksYou ? this.mobNextSwing : Infinity,
         this.dot.until > this.t ? this.dot.nextTick : Infinity,
         this.totem.until > this.t ? this.totem.nextTick : Infinity,
+        this.nextProcTick(),
         this.nextDecision(),
         end,
       );
@@ -487,6 +525,10 @@ class Fight {
         this.deal('Flame Shock (DoT)', this.dot.tick);
         this.dot.nextTick += SPELLS.flameShock.dotDuration / SPELLS.flameShock.dotTicks;
       }
+      for (const d of this.procDots) {
+        if (d.until >= this.t - 1e-9 && this.t >= d.nextTick - 1e-9) { this.deal(d.name, d.tick); d.nextTick += d.interval; }
+      }
+      if (this.procDots.length) this.procDots = this.procDots.filter((d) => d.nextTick <= d.until + 1e-9);
       if (this.totem.until > this.t && this.t >= this.totem.nextTick) {
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
         this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult, 'fire');
@@ -508,6 +550,7 @@ class Fight {
         this.t += gap;
         this.hp = hpEach ?? Infinity;
         this.dot = { until: -1, nextTick: Infinity, tick: 0 };
+        this.procDots = [];
         this.totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
         this.nextSwing = this.t;
         this.mobNextSwing = this.t + 0.5;

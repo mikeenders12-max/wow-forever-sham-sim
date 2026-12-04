@@ -6,7 +6,7 @@
  */
 import { COMBAT_CONSTANTS } from './data/shaman.ts';
 import { LOOT, type LootItem, type LootSlot } from './data/loot.ts';
-import { parseItemTooltip, parseWeaponTooltip } from './import.ts';
+import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
 import { simulate } from './sim.ts';
 import type { Encounter, Profile, Stats, WeaponType } from './types.ts';
 import type { WeightResult } from './weights.ts';
@@ -319,7 +319,8 @@ export function simWeaponUpgrades(
       gear[k] = (gear[k] ?? 0) - (cur.stats[k] ?? 0) + (c.stats[k] ?? 0);
     }
     const type = (['axe', 'mace', 'dagger', 'fist', 'staff'] as WeaponType[]).find((t) => t === c.sub) ?? 'mace';
-    const p: Profile = { ...profile, gear, weapon: { ...c.weapon!, twoHand: group.key === 'twoHand', type } };
+    const procs = parseProcs(c.notes);
+    const p: Profile = { ...profile, gear, weapon: { min: c.weapon!.min, max: c.weapon!.max, speed: c.weapon!.speed, twoHand: group.key === 'twoHand', type, ...(procs.length ? { procs } : {}) } };
     const dps = dpsOf(p);
     return { ...c, gain: (dps - baseDps) / dpsPerAp, notes: [`Sim: ${((dps - baseDps >= 0 ? '+' : '') + (dps - baseDps).toFixed(1)).replace('.', ',')} DPS`, ...c.notes] };
   });

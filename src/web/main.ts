@@ -9,7 +9,7 @@ import { BUFF_CATEGORY_LABELS, BUFFS, CONSUMABLES, type BuffCategory, type BuffD
 import { COMBAT_CONSTANTS, TALENTS } from '../data/shaman.ts';
 import { makeEncounter, type EncounterPreset } from '../encounters.ts';
 import { applyGear, GEAR_SLOTS, parseItem, SLOT_LABELS, slotsFor, type Equipped, type GearItem, type GearOptResult, type GearSlot } from '../gear.ts';
-import { importExport } from '../import.ts';
+import { importExport, parseProcs } from '../import.ts';
 import type { RotationCandidate } from '../optimize.ts';
 import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, type SimSummary } from '../sim.ts';
 import type { Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
@@ -426,6 +426,8 @@ function tabGear(): string {
         <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select>
         <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>
+    ${num('p-ppm', 'Waffen-Procs pro Minute („Chance on hit“)', state.profile.weaponProcPpm ?? 1, 'min="0" max="10" step="0.1"')}
+    <p class="hint">Forever nennt keine Proc-Raten. 1,0 pro Minute ist die übliche Classic-Annahme. Schaden-Procs (Blutung, Schattenblitz, Gift) werden simuliert, Heilung und Debuffs nicht.</p>
     <h4>Item von Hand hinzufügen</h4>
     <p class="hint">Tooltip-Text einfügen, eine Zeile pro Tooltip-Zeile. Erste Zeile ist der Name, Typ als „Head“, „Two-Hand | Axe“ usw.</p>
     <textarea id="item-text" rows="5" placeholder="Helm of Exile&#10;Head | Mail&#10;+11 Agility&#10;+18 Intellect"></textarea>
@@ -555,6 +557,7 @@ function onInput(e: Event) {
   if (id === 'p-level') { p.level = Math.min(60, Math.max(1, Math.round(numVal(el) ?? p.level))); return changed({ controls: true }); }
   if (id === 'p-race') { p.race = el.value as Race; return changed(); }
   if (id === 'p-imbue') { p.imbue = el.value as Imbue; return changed(); }
+  if (id === 'p-ppm') { p.weaponProcPpm = Math.max(0, numVal(el) ?? 1); return changed(); }
   if (id === 'p-pull') { p.pullWithLightningBolt = el.checked; return changed(); }
   if (id === 'p-bonus') { p.bonusTalentPoints = Math.max(0, numVal(el) ?? 0); updateTp(); return changed(); }
   if (el.dataset.talent) {
@@ -670,6 +673,10 @@ function start() {
   state.extra ??= {};
   state.bagItems ??= [];
   state.tab ??= 'kampf';
+  // Ältere gespeicherte Items: Waffen-Procs aus dem Tooltip nachtragen
+  for (const it of [...Object.values(state.equipped), ...state.bagItems]) {
+    if (it?.weapon && it.tooltip) { const procs = parseProcs(it.tooltip); if (procs.length) it.weapon.procs = procs; }
+  }
   state.up ??= { lookahead: 0, minQuality: 2, includeRaids: false, includeClassic: true };
   if (!(state as { accV?: number }).accV) { state.accuracy = MAX_ACC; (state as { accV?: number }).accV = 2; save(); }
   for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;

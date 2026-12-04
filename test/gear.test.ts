@@ -47,3 +47,33 @@ test('Gear-Optimierer nimmt klar bessere Items aus der Tasche', () => {
   assert.ok(!names.includes('Plate Helm'));
   assert.ok(res.bestDps > res.baseDps);
 });
+
+test('Waffen-Procs: Tooltip lesen und im Sim Schaden machen', async () => {
+  const { parseProcs } = await import('../src/import.ts');
+  const { simulate } = await import('../src/sim.ts');
+  const p = parseProcs([
+    'Chance on hit: Sends a shadowy bolt at the enemy causing 67 to 101 Shadow damage.',
+    'Chance on hit: Poisons target for 36 Nature damage every 3 sec for 12 sec.',
+    'Chance on hit: Heals wielder of 42 damage.',
+    'Chance on hit: Reduces target enemy\'s attack power by 84 for 30 sec.',
+  ]);
+  assert.deepEqual(p.map((x) => [x.kind, x.school, x.min, x.max]), [['direct', 'shadow', 67, 101], ['dot', 'nature', 144, 144]]);
+  const r = importExport(JSON.stringify(v2));
+  const enc = makeEncounter('raidboss', 52, 0);
+  const withProc = simulate(r.profile, enc, 400, 3);
+  const noProc = simulate({ ...r.profile, weapon: { ...r.profile.weapon, procs: [] } }, enc, 400, 3);
+  assert.ok((withProc.bySource['Waffen-Proc (DoT)']?.damage ?? 0) > 0);
+  assert.ok(withProc.dps > noProc.dps);
+});
+
+test('Windfury Totem wirkt zusätzlich zu Rockbiter und Windfury Weapon', async () => {
+  const { simulate } = await import('../src/sim.ts');
+  const r = importExport(JSON.stringify(v2));
+  const enc = makeEncounter('raidboss', 52, 0);
+  const rb = simulate(r.profile, enc, 400, 3);
+  const rbTotem = simulate({ ...r.profile, buffs: [...r.profile.buffs, 'windfuryTotem'] }, enc, 400, 3);
+  assert.ok((rbTotem.bySource['Windfury Totem']?.count ?? 0) > 0);
+  assert.ok(rbTotem.dps > rb.dps);
+  const wfBoth = simulate({ ...r.profile, imbue: 'windfury', buffs: ['windfuryTotem'] }, enc, 400, 3);
+  assert.ok((wfBoth.bySource['Windfury Totem']?.count ?? 0) > 0 && (wfBoth.bySource['Windfury Weapon']?.count ?? 0) > 0);
+});

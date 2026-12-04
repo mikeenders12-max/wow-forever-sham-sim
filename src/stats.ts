@@ -28,6 +28,8 @@ export interface CharStats {
   spiritRegen: number;
   weaponBonusDamage: number;
   windfury: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
+  /** Windfury Totem (Gruppenbuff), eigener Wurf neben Windfury Weapon */
+  windfuryTotem: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
   /** Bester mitgenommener Manatrank (oder undefined) */
   manaPotion?: { min: number; max: number };
   flametonguePerHit: number;
@@ -182,13 +184,16 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
     const r = rankAt(WINDFURY_WEAPON.ranks, lvl, kr.windfuryWeapon);
     if (r) windfury = { source: 'weapon', ap: r.ap * (1 + TE.elementalWeaponsWindfury[tal('elementalWeapons')]), chance: WINDFURY_WEAPON.procChance, extraAttacks: WINDFURY_WEAPON.extraAttacks };
     else warnings.push(`Windfury Weapon erst ab Level ${WINDFURY_WEAPON.ranks[0].level}`);
-    if (wfTotem) warnings.push('Windfury Totem wirkt nicht zusammen mit Windfury Weapon (Forever)');
-  } else if (wfTotem) {
+  }
+  // Forever: Windfury Totem ist ein Gruppenbuff und wirkt zusätzlich zu jedem Imbue (laut Spieler bestätigt)
+  let windfuryTotem: CharStats['windfury'] = { source: 'none', ap: 0, chance: 0, extraAttacks: 0 };
+  if (wfTotem) {
     const r = rankAt(WINDFURY_TOTEM.ranks, lvl, kr.windfuryTotem);
-    if (r) windfury = { source: 'totem', ap: r.ap, chance: WINDFURY_TOTEM.procChance, extraAttacks: 1 };
+    if (r) windfuryTotem = { source: 'totem', ap: r.ap, chance: WINDFURY_TOTEM.procChance, extraAttacks: 1 };
+    else warnings.push(`Windfury Totem erst ab Level ${WINDFURY_TOTEM.ranks[0].level}`);
   }
   if (wfTotem && profile.buffs.some((id) => id.startsWith('graceOfAir'))) {
-    warnings.push('Windfury Totem und Grace of Air können nicht gleichzeitig aktiv sein (Forever)');
+    warnings.push('Windfury Totem und Grace of Air gleichzeitig gehen nur mit zwei Schamanen in der Gruppe');
   }
 
   let flametonguePerHit = 0;
@@ -213,7 +218,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: C.regenBase + spi * C.regenPerSpirit,
-      weaponBonusDamage, windfury, flametonguePerHit, manaPotion, meleeHaste,
+      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste,
     },
   };
 }

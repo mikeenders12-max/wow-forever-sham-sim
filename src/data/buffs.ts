@@ -56,7 +56,7 @@ export const BUFFS: Record<string, BuffDef> = {
   graceOfAir1: { name: 'Grace of Air Totem R1', minLevel: 42, cat: 'totem', group: 'airTotem', stats: { agi: 49 }, meta: OK },
   graceOfAir2: { name: 'Grace of Air Totem R2', minLevel: 56, cat: 'totem', group: 'airTotem', stats: { agi: 67 }, meta: CL },
   graceOfAir3: { name: 'Grace of Air Totem R3', minLevel: 60, cat: 'totem', group: 'airTotem', stats: { agi: 77 }, meta: CL },
-  windfuryTotem: { name: 'Windfury Totem (Gruppenbuff)', minLevel: 32, cat: 'totem', group: 'airTotem', special: 'windfuryTotem', meta: { status: 'forever-quelle', quelle: 'Forever: Gruppenbuff, nicht mit Windfury Weapon oder Grace of Air kombinierbar' } },
+  windfuryTotem: { name: 'Windfury Totem (20 % für 1 Extra-Angriff, Rang nach Level)', minLevel: 32, cat: 'totem', group: 'windfuryTotem', special: 'windfuryTotem', meta: { status: 'bestätigt', quelle: 'Tooltip-Export R1 95 / R2 179 / R3 246 AP; stapelt laut Mike mit allen Waffen-Imbues' } },
   manaSpring1: { name: 'Mana Spring Totem R1', minLevel: 26, cat: 'totem', group: 'manaSpring', stats: { mp5: 10 }, meta: CL },
   manaSpring2: { name: 'Mana Spring Totem R2', minLevel: 36, cat: 'totem', group: 'manaSpring', stats: { mp5: 15 }, meta: CL },
   manaSpring3: { name: 'Mana Spring Totem R3', minLevel: 46, cat: 'totem', group: 'manaSpring', stats: { mp5: 20 }, meta: CL },

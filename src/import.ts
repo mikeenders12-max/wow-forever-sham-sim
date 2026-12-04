@@ -4,7 +4,7 @@
  */
 import { COMBAT_CONSTANTS, TALENTS } from './data/shaman.ts';
 import { GEAR_SLOTS, gearStats, parseItem, type Equipped, type GearItem, type GearSlot } from './gear.ts';
-import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponType } from './types.ts';
+import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponProc, WeaponType } from './types.ts';
 
 interface ExportStat { base?: number; total?: number; pos?: number; neg?: number }
 interface ExportTalent { name?: string; rank?: number }
@@ -30,6 +30,38 @@ const RACE_MAP: Record<string, Race> = { Orc: 'orc', Tauren: 'tauren', Troll: 't
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
+const SCHOOLS: Record<string, WeaponProc['school']> = {
+  shadow: 'shadow', fire: 'fire', frost: 'frost', nature: 'nature', arcane: 'arcane', holy: 'holy', holyfire: 'holy', physical: 'physical',
+};
+
+/** Liest Schadens-Procs („Chance on hit: …“). Andere Effekte (Heilung, Debuffs) bleiben außen vor. */
+export function parseProcs(lines: string[] | undefined): WeaponProc[] {
+  const out: WeaponProc[] = [];
+  for (const raw of lines ?? []) {
+    const text = raw.trim();
+    const m0 = text.match(/^Chance on hit:\s*(.*)$/i);
+    if (!m0) continue;
+    const t = m0[1];
+    // Heilung, Debuffs, Stuns usw. sind kein Schaden
+    if (/\bheals?\b|restores|reduces|increas/i.test(t)) continue;
+    let m = t.match(/bleed for (\d+) damage over (\d+) sec/i);
+    if (m) { const total = Number(m[1]); out.push({ text, kind: 'dot', school: 'physical', min: total, max: total, duration: Number(m[2]), interval: 1 }); continue; }
+    m = t.match(/(\d+) (Shadow|Fire|Frost|Nature|Arcane|Holy|Physical)? ?damage every (\d+) sec for (\d+) sec/i);
+    if (m) {
+      const per = Number(m[1]); const iv = Number(m[3]); const dur = Number(m[4]);
+      const total = per * Math.floor(dur / iv);
+      out.push({ text, kind: 'dot', school: SCHOOLS[(m[2] ?? 'physical').toLowerCase()] ?? 'physical', min: total, max: total, duration: dur, interval: iv });
+      continue;
+    }
+    m = t.match(/(\d+)(?: to (\d+))? ?(Shadow|Fire|Frost|Nature|Arcane|Holy|Holyfire|Physical)? damage/i);
+    if (m) {
+      const lo = Number(m[1]);
+      out.push({ text, kind: 'direct', school: SCHOOLS[(m[3] ?? 'physical').toLowerCase()] ?? 'physical', min: lo, max: m[2] ? Number(m[2]) : lo });
+    }
+  }
+  return out;
+}
+
 export function parseWeaponTooltip(lines: string[] | undefined): Weapon | undefined {
   if (!lines) return undefined;
   const text = lines.join('\n');
@@ -42,7 +74,8 @@ export function parseWeaponTooltip(lines: string[] | undefined): Weapon | undefi
   else if (/\b(Dagger|Dolch)\b/i.test(text)) type = 'dagger';
   else if (/\b(Fist|Faustwaffe)\b/i.test(text)) type = 'fist';
   else if (/\b(Staff|Stab)\b/i.test(text)) type = 'staff';
-  return { min: Number(dmg[1]), max: Number(dmg[2]), speed: Number(speed[1].replace(',', '.')), twoHand, type };
+  const procs = parseProcs(lines);
+  return { min: Number(dmg[1]), max: Number(dmg[2]), speed: Number(speed[1].replace(',', '.')), twoHand, type, ...(procs.length ? { procs } : {}) };
 }
 
 const STAT_WORDS: Record<string, 'str' | 'agi' | 'sta' | 'int' | 'spi'> = {

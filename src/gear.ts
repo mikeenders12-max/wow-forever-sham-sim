@@ -139,7 +139,8 @@ export function parseItem(opts: {
   const req = lines.map((l) => l.match(/^Requires Level (\d+)/i)).find(Boolean);
   const reqLevel = req ? Number(req[1]) : undefined;
   const weapon = kind === 'twoHand' || kind === 'oneHand' ? parseWeaponTooltip(lines) : undefined;
-  const unmodeled = lines.filter((l) => /^(Chance on hit|Use):/i.test(l) || /tripled in|when fighting|Humanoids|Undead|Demons|Beasts/i.test(l));
+  const procTexts = new Set((weapon?.procs ?? []).map((p) => p.text));
+  const unmodeled = lines.filter((l) => !procTexts.has(l.trim()) && (/^(Chance on hit|Use):/i.test(l) || /tripled in|when fighting|Humanoids|Undead|Demons|Beasts/i.test(l)));
   let unusable = unusableReason(lines, kind, opts.level);
   if (!unusable && reqLevel && reqLevel > opts.level) unusable = `erst ab Level ${reqLevel}`;
   return {

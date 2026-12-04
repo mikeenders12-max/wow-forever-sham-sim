@@ -112,7 +112,10 @@ test('Echter Export (Troll 52): Import und Sim treffen die Ingame-Werte', async 
   assert.equal(p.gear.ap, 48);
   assert.equal(p.gear.crit, 2);
   assert.equal(p.gear.spellPower, 26);
-  assert.deepEqual(p.weapon, { min: 117, max: 176, speed: 3.2, twoHand: true, type: 'axe' });
+  const { procs, ...wp } = p.weapon;
+  assert.deepEqual(wp, { min: 117, max: 176, speed: 3.2, twoHand: true, type: 'axe' });
+  // Gatorbite Axe: Blutung 210 über 7 s
+  assert.deepEqual(procs?.map((x) => [x.kind, x.school, x.min, x.duration]), [['dot', 'physical', 210, 7]]);
 
   // Mit den aus den Werten erschlossenen Talenten muss die Sim die Charakterwerte reproduzieren
   const talents = { thunderingStrikes: 5, mentalDexterity: 3, mentalQuickness: 2, ancestralKnowledge: 2 };

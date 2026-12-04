@@ -40,12 +40,27 @@ export const EMPTY_STATS: Stats = {
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
 
+/** „Chance on hit“-Effekt einer Waffe */
+export interface WeaponProc {
+  /** Originaltext aus dem Tooltip */
+  text: string;
+  kind: 'direct' | 'dot';
+  school: 'physical' | 'nature' | 'fire' | 'frost' | 'shadow' | 'arcane' | 'holy';
+  /** Direktschaden: min/max; DoT: Gesamtschaden in min=max */
+  min: number;
+  max: number;
+  /** DoT: Dauer und Tick-Abstand in s */
+  duration?: number;
+  interval?: number;
+}
+
 export interface Weapon {
   min: number;
   max: number;
   speed: number; // Sekunden
   twoHand: boolean;
   type: WeaponType;
+  procs?: WeaponProc[];
 }
 
 export type KnownRankKey =
@@ -76,6 +91,8 @@ export interface Profile {
   consumables: string[];
   /** Prioritätsliste der Fähigkeiten. Leer = Standardrotation. */
   rotation?: string[];
+  /** Procs pro Minute für „Chance on hit“-Effekte der Waffe (Classic-Annahme 1,0) */
+  weaponProcPpm?: number;
   /** Kampf mit Lightning Bolt aus der Distanz eröffnen (Leveln). */
   pullWithLightningBolt?: boolean;
 }
