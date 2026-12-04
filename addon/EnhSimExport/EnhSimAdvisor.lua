@@ -254,23 +254,59 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:SetScript("OnEvent", function() equippedCache = {} end)
 
--- Gewinn gegenüber dem schwächeren angelegten Item der Slots: AP-Äquivalent, DPS, % der DPS
-local function compare(slots, item, itemId, W)
-  local new = score(item, W)
-  local worst, worstScore, same
+-- Waffenart: "2h", "1h" (Waffenhand), "oh" (Schild/Nebenhand-Gegenstand), "ohw" (Nebenhand-Waffe)
+local LOC_KIND = {
+  INVTYPE_2HWEAPON = "2h", INVTYPE_WEAPON = "1h", INVTYPE_WEAPONMAINHAND = "1h",
+  INVTYPE_SHIELD = "oh", INVTYPE_HOLDABLE = "oh", INVTYPE_WEAPONOFFHAND = "ohw",
+}
+local LOOT_KIND = { twoHand = "2h", oneHand = "1h", mainHand = "1h", shield = "oh", heldInOffHand = "oh", offHand = "ohw" }
+
+local function wearingTwoHand()
+  local link = GetInventoryItemLink("player", 16)
+  if not link then return false end
+  local getInfo = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+  local _, _, _, loc = call(getInfo, link)
+  return loc == "INVTYPE_2HWEAPON"
+end
+
+local function slotScore(slot, W)
+  local e = equipped(slot)
+  return e and score(e.item, W) or 0, e
+end
+
+-- Gewinn gegenüber dem angelegten Item: AP-Äquivalent, DPS, % der DPS.
+-- Ringe/Schmuck: gegen das schwächere. Waffen: Zweihand ersetzt Waffen- und Schildhand;
+-- Schildhand-Items gehen nur mit Einhandwaffe; Nebenhand-Waffen kann ein Schamane nicht führen.
+local function compare(slots, item, itemId, W, kind)
+  local c = { gainAp = 0, dps = 0, pct = 0 }
   for _, s in ipairs(slots) do
     local e = equipped(s)
-    if e and itemId and e.id == itemId then same = true end
-    local sc = e and score(e.item, W) or 0
-    if worstScore == nil or sc < worstScore then worstScore, worst = sc, e end
+    if e and itemId and e.id == itemId then c.same = true end
   end
-  local gainAp = new - (worstScore or 0)
-  local dps = gainAp * W.dpsap
-  return { gainAp = gainAp, dps = dps, pct = (W.dps and W.dps > 0) and dps / W.dps * 100 or 0, same = same, vs = worst }
+  local base
+  if kind == "ohw" then
+    c.blocked = "Nebenhand-Waffe, Schamanen können nicht beidhändig kämpfen"
+  elseif kind == "oh" and wearingTwoHand() then
+    c.blocked = "nur mit Einhandwaffe (du trägst eine Zweihandwaffe)"
+  elseif kind == "2h" then
+    base = slotScore(16, W) + slotScore(17, W)
+  else
+    for _, s in ipairs(slots) do
+      local sc = slotScore(s, W)
+      if base == nil or sc < base then base = sc end
+    end
+  end
+  if c.blocked then return c end
+  c.gainAp = score(item, W) - (base or 0)
+  c.dps = c.gainAp * W.dpsap
+  c.pct = (W.dps and W.dps > 0) and c.dps / W.dps * 100 or 0
+  if kind == "1h" and wearingTwoHand() then c.note = "ohne Schild/Nebenhand gerechnet" end
+  return c
 end
 
 local function gainText(c)
   if c.same then return "|cffaaaaaaangelegt|r" end
+  if c.blocked then return "|cff999999" .. c.blocked .. "|r" end
   local col = c.dps > 0.05 and "|cff33ff33" or (c.dps < -0.05 and "|cffff5555" or "|cffaaaaaa")
   return string.format("%s%s%s DPS (%s%s %%)|r", col, c.dps >= 0 and "+" or "", fmt(c.dps), c.pct >= 0 and "+" or "", fmt(c.pct))
 end
@@ -297,8 +333,9 @@ local function onTooltip(tt)
   local slots = loc and LOC_SLOTS[loc]
   if not slots then return end
   local id = tonumber(link:match("item:(%d+)"))
-  local c = compare(slots, itemFromLink(link), id, W)
+  local c = compare(slots, itemFromLink(link), id, W, LOC_KIND[loc])
   tt:AddLine("EnhSim: " .. gainText(c))
+  if c.note then tt:AddLine("|cff999999EnhSim: " .. c.note .. "|r") end
   if tt.Show then tt:Show() end
 end
 
@@ -337,12 +374,15 @@ local function evalInstance(inst, W, level)
     for _, id in ipairs(b[2]) do
       local it = lootItem(id)
       if it and wearable(it, level) then
-        local c = compare(LOOT_SLOTS[it.slot] or {}, it.item, id, W)
+        local c = compare(LOOT_SLOTS[it.slot] or {}, it.item, id, W, LOOT_KIND[it.slot])
         list[#list + 1] = { id = id, it = it, c = c }
-        if it.req <= level and not c.same and (best == nil or c.pct > best) then best = c.pct end
+        if it.req <= level and not c.same and not c.blocked and (best == nil or c.pct > best) then best = c.pct end
       end
     end
-    table.sort(list, function(a, b2) return a.c.dps > b2.c.dps end)
+    table.sort(list, function(a, b2)
+      if (a.c.blocked ~= nil) ~= (b2.c.blocked ~= nil) then return b2.c.blocked ~= nil end
+      return a.c.dps > b2.c.dps
+    end)
     out[#out + 1] = { name = b[1], list = list }
   end
   return out, best
@@ -406,7 +446,7 @@ local function renderItems()
   for _, b in ipairs(data) do
     local shown = {}
     for _, e in ipairs(b.list) do
-      if not onlyUp or (e.c.dps > 0.05 and not e.c.same) then shown[#shown + 1] = e end
+      if not onlyUp or (e.c.dps > 0.05 and not e.c.same and not e.c.blocked) then shown[#shown + 1] = e end
     end
     if #shown > 0 then
       n = n + 1
@@ -612,4 +652,4 @@ SlashCmdList["ENHSIM"] = function(msg)
 end
 
 -- Für Tests außerhalb des Spiels
-EnhSimAdvisor = { parseItem = parseItem, parseWeights = parseWeights, score = score }
+EnhSimAdvisor = { parseItem = parseItem, parseWeights = parseWeights, score = score, compare = compare, lootItem = lootItem, LOOT_KIND = LOOT_KIND, LOOT_SLOTS = LOOT_SLOTS }
