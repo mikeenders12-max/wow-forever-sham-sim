@@ -16,6 +16,9 @@ export interface CharStats {
   meleeHit: number; // %
   expertise: number;
   spellPower: number;
+  /** Zauberschaden inkl. Schul-Bonus */
+  spNature: number;
+  spFire: number;
   spellCrit: number; // %
   spellHit: number; // %
   maxMana: number;
@@ -198,7 +201,10 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       level: lvl, str, agi, sta, int, spi,
       ap, baseAp,
       meleeCrit, meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
-      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'), spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
+      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: C.regenBase + spi * C.regenPerSpirit,
       weaponBonusDamage, windfury, flametonguePerHit, manaPotion,

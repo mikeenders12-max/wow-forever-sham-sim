@@ -73,7 +73,9 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
     m = line.match(/magical spells and effects by up to (\d+)/i);
     if (m && !/Humanoids|Undead|Demons|Beasts/i.test(line)) add('spellPower', Number(m[1]));
     m = line.match(/Nature spells and effects by up to (\d+)/i);
-    if (m) add('spellPower', Number(m[1]));
+    if (m) add('natureSpellPower', Number(m[1]));
+    m = line.match(/Fire spells and effects by up to (\d+)/i);
+    if (m) add('fireSpellPower', Number(m[1]));
     m = line.match(/Restores (\d+) mana per 5 sec/i);
     if (m) add('mp5', Number(m[1]));
   }

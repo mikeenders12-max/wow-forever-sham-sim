@@ -221,7 +221,7 @@ class Fight {
       this.mwStacks = Math.min(TE.maelstromMaxStacks, this.mwStacks + 1);
       this.mwUntil = this.t + TE.maelstromDuration;
     }
-    if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0, false);
+    if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0.1, false, 1, 'fire');
     const wf = this.s.windfury;
     if (canProcWf && wf.source !== 'none' && this.rng.chance(wf.chance)) {
       for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit('Windfury', false, wf.ap, false);
@@ -249,13 +249,14 @@ class Fight {
 
   // ------------------------------------------------------------ Zauber
   /** Zauberschaden mit Trefferwurf; gibt true bei Treffer zurück. */
-  spellDamage(name: string, min: number, max: number, coeff: number, canCrit: boolean, mult = 1): boolean {
+  spellDamage(name: string, min: number, max: number, coeff: number, canCrit: boolean, mult = 1, school: 'nature' | 'fire' = 'nature'): boolean {
     const hit = spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit);
     if (!this.rng.chance(hit)) {
       this.miss(name);
       return false;
     }
-    let dmg = (this.rng.range(min, max) + coeff * this.s.spellPower) * mult;
+    const sp = school === 'fire' ? this.s.spFire : this.s.spNature;
+    let dmg = (this.rng.range(min, max) + coeff * sp) * mult;
     const crit = canCrit && this.rng.chance(this.s.spellCrit / 100);
     if (crit) {
       dmg *= C.spellCritMultiplier;
@@ -345,10 +346,10 @@ class Fight {
         if (!this.spend(this.ccCost(this.shockCost(r.mana)))) return false;
         this.afterDamageSpell();
         const mult = 1 + TE.concussionPerRank * this.tal('concussion');
-        if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult)) {
+        if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
           const fs = SPELLS.flameShock;
           const interval = fs.dotDuration / fs.dotTicks;
-          this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spellPower) / fs.dotTicks) * mult };
+          this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spFire) / fs.dotTicks) * mult };
         }
         this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
@@ -402,7 +403,7 @@ class Fight {
         if (!this.spend(this.ccCost(r.mana))) return false;
         this.afterDamageSpell();
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
-        this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult);
+        this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult, 'fire');
         this.cd[id] = t + SPELLS.fireNova.cooldown;
         this.gcdUntil = t + C.gcd;
         return true;
@@ -488,7 +489,7 @@ class Fight {
       }
       if (this.totem.until > this.t && this.t >= this.totem.nextTick) {
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
-        this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult);
+        this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult, 'fire');
         this.totem.nextTick += SPELLS.searingTotem.interval;
       }
     }

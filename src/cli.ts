@@ -64,7 +64,8 @@ if (flag('weights')) {
   if (!flag('json')) {
     console.log('\nStat Weights (DPS pro Punkt, relativ zu 1 AP):');
     for (const r of [...w.weights].sort((a, b) => b.perAp - a.perAp)) {
-      console.log(`  ${r.stat.padEnd(11)} ${fmt(r.dpsPerPoint, 3).padStart(8)} DPS  ±${fmt(r.stdErr * 1.96, 3)}   = ${fmt(r.perAp, 2)} AP`);
+      const label = ({ crit: 'crit 1 %', hit: 'hit 1 %', spellHit: 'spellHit 1 %', expertise: 'expertise 1 %' } as Record<string, string>)[r.stat] ?? r.stat;
+      console.log(`  ${label.padEnd(16)} ${fmt(r.dpsPerPoint, 3).padStart(8)} DPS  ±${fmt(r.stdErr * 1.96, 3)}   = ${fmt(r.perAp, 2)} AP`);
     }
   }
 }

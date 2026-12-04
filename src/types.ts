@@ -23,6 +23,10 @@ export interface Stats {
   crit: number; // Nahkampf-Crit %
   hit: number; // Nahkampf-Hit %
   spellPower: number;
+  /** Nur Naturzauber (Earth Shock, Lightning Bolt, Lightning Shield) */
+  natureSpellPower: number;
+  /** Nur Feuerzauber (Flame Shock, Searing Totem, Fire Nova, Flametongue) */
+  fireSpellPower: number;
   spellCrit: number; // %
   spellHit: number; // %
   mp5: number;
@@ -31,7 +35,7 @@ export interface Stats {
 
 export const EMPTY_STATS: Stats = {
   str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
-  spellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0,
+  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0,
 };
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';

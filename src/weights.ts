@@ -3,6 +3,7 @@
  * gemessen. Basis und Variante nutzen dieselben Zufallszahlen (gleiche Seeds), dadurch
  * hebt sich das meiste Rauschen auf.
  */
+import { COMBAT_CONSTANTS } from './data/shaman.ts';
 import { computeStats } from './stats.ts';
 import { simulateOnce } from './sim.ts';
 import type { Encounter, Profile, Stats } from './types.ts';
@@ -22,8 +23,11 @@ export const WEIGHT_DELTAS: Partial<Record<WeightStat, number>> = {
   ap: 100,
   crit: 2,
   hit: 2,
+  spellHit: 2,
   expertise: 8,
   spellPower: 60,
+  natureSpellPower: 60,
+  fireSpellPower: 60,
   weaponDps: 5,
 };
 
@@ -66,7 +70,9 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
     }
     const mean = sum / iterations;
     const sd = Math.sqrt(Math.max(0, sumSq / iterations - mean * mean));
-    results.push({ stat, delta, dpsPerPoint: mean / delta, stdErr: sd / Math.sqrt(iterations) / delta, perAp: 0 });
+    // Expertise wird pro 1 % (weniger Dodge/Parry) angegeben statt pro Punkt
+    const unit = stat === 'expertise' ? 1 / COMBAT_CONSTANTS.expertisePerPoint : 1;
+    results.push({ stat, delta, dpsPerPoint: (mean / delta) * unit, stdErr: (sd / Math.sqrt(iterations) / delta) * unit, perAp: 0 });
   }
   const ap = results.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
   for (const r of results) r.perAp = ap > 0 ? r.dpsPerPoint / ap : 0;
