@@ -91,17 +91,19 @@ export function flametongueDamage(level: number, speed: number, maxRank?: number
 export function activeBuffDefs(profile: Profile): { defs: BuffDef[]; warnings: string[] } {
   const defs: BuffDef[] = [];
   const warnings: string[] = [];
-  for (const id of profile.buffs) {
-    const d = BUFFS[id];
-    if (!d) { warnings.push(`Unbekannter Buff: ${id}`); continue; }
+  const groups = new Map<string, string>();
+  const take = (id: string, d: BuffDef | undefined, kind: string) => {
+    if (!d) { warnings.push(`Unbekannte${kind}: ${id}`); return; }
+    if (d.group) {
+      const other = groups.get(d.group);
+      if (other) { warnings.push(`${d.name} stapelt nicht mit ${other}, nur der erste zählt`); return; }
+      groups.set(d.group, d.name);
+    }
+    if (d.cat !== 'gruppe' && d.cat !== 'welt' && d.minLevel > profile.level) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
     defs.push(d);
-  }
-  for (const id of profile.consumables) {
-    const d = CONSUMABLES[id];
-    if (!d) { warnings.push(`Unbekanntes Verbrauchsgut: ${id}`); continue; }
-    if (d.minLevel > profile.level) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
-    defs.push(d);
-  }
+  };
+  for (const id of profile.buffs) take(id, BUFFS[id], 'r Buff');
+  for (const id of profile.consumables) take(id, CONSUMABLES[id], 's Verbrauchsgut');
   return { defs, warnings };
 }
 

@@ -3,6 +3,7 @@
  * Exportiere am besten ohne Buffs, Elixiere und Imbue, dann ist „Gear = Gesamt − Grundwert“ exakt.
  */
 import { TALENTS } from './data/shaman.ts';
+import { GEAR_SLOTS, gearStats, parseItem, type Equipped, type GearItem, type GearSlot } from './gear.ts';
 import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponType } from './types.ts';
 
 interface ExportStat { base?: number; total?: number; pos?: number; neg?: number }
@@ -20,7 +21,10 @@ interface ExportData {
   talents?: { name?: string; talents?: ExportTalent[] }[];
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
   auras?: (string | { name?: string })[];
+  bags?: ExportBagItem[];
+  bank?: ExportBagItem[];
 }
+interface ExportBagItem { link?: string; equipLoc?: string; where?: string; tooltip?: string[] }
 
 const RACE_MAP: Record<string, Race> = { Orc: 'orc', Tauren: 'tauren', Troll: 'troll', Dwarf: 'dwarf', Skyborne: 'skyborne' };
 
@@ -85,6 +89,10 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
 export interface ImportResult {
   profile: Profile;
   warnings: string[];
+  /** Angelegte Items je Slot */
+  equipped: Equipped;
+  /** Anlegbare Items aus Taschen und Bank (Addon 0.4) */
+  bagItems: GearItem[];
   /** Tooltips der gelernten Spells, zum Abgleich der Datentabellen */
   spellTooltips: { name: string; rank?: string; text: string }[];
 }
@@ -110,13 +118,20 @@ export function importExport(json: string): ImportResult {
   }
 
   // Ausrüstungswerte direkt aus den Item-Tooltips (genauer als pos, das auch Talente enthält)
-  const gear: Partial<Stats> = {};
+  const level = d.level ?? 60;
+  const equipped: Equipped = {};
   const gearSlots = d.gear && !Array.isArray(d.gear) ? d.gear : {};
-  for (const item of Object.values(gearSlots)) {
-    for (const [k, v] of Object.entries(parseItemTooltip(item.tooltip)) as [keyof Stats, number][]) {
-      gear[k] = (gear[k] ?? 0) + v;
-    }
+  for (const [slot, item] of Object.entries(gearSlots)) {
+    if (!(GEAR_SLOTS as readonly string[]).includes(slot)) continue;
+    const it = parseItem({ tooltip: item.tooltip, link: item.link, slot: slot as GearSlot, where: 'equipped', level: 999 });
+    if (it) equipped[slot as GearSlot] = it;
   }
+  const gear: Partial<Stats> = gearStats(equipped);
+  const bagItems: GearItem[] = [];
+  [...(Array.isArray(d.bags) ? d.bags : []), ...(Array.isArray(d.bank) ? d.bank : [])].forEach((b, i) => {
+    const it = parseItem({ tooltip: b.tooltip, link: b.link, equipLoc: b.equipLoc, where: b.where === 'bank' ? 'bank' : 'bag', level, index: i });
+    if (it) bagItems.push(it);
+  });
 
   const talents: Record<string, number> = {};
   const byName = new Map(Object.entries(TALENTS).map(([id, t]) => [norm(t.name), id]));
@@ -180,6 +195,8 @@ export function importExport(json: string): ImportResult {
       pullWithLightningBolt: true,
     },
     warnings,
+    equipped,
+    bagItems,
     spellTooltips: (Array.isArray(d.spells) ? d.spells : []).map((s) => ({ name: s.name, rank: s.rank, text: (s.tooltip ?? []).join(' / ') })),
   };
 }

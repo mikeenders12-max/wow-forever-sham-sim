@@ -10,10 +10,12 @@
   "scripts": {
     "sim": "node src/cli.ts",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "build:web": "node scripts/build-web.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "esbuild": "^0.24.2",
     "typescript": "^5.9.3"
   }
 }
