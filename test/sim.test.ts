@@ -148,3 +148,11 @@ test('Export mit Addon 0.2: Talente kommen mit, Werte stimmen ohne Schätzung', 
   const rb = computeStats({ ...p, imbue: 'rockbiter' }).stats.ap - stats.ap;
   assert.ok(Math.abs(rb - 426) < 1, `Rockbiter ${rb}`);
 });
+
+test('Mana-Regeneration trifft beide Messpunkte (mit/ohne Helm)', () => {
+  const p = load('mike-troll-52.json');
+  const withHelm = computeStats(p).stats.spiritRegen;
+  const noHelm = computeStats({ ...p, gear: { ...p.gear, int: (p.gear.int ?? 0) - 18, spi: (p.gear.spi ?? 0) - 17 } }).stats.spiritRegen;
+  assert.ok(Math.abs(withHelm - 24.126) < 0.01, `mit Helm ${withHelm}`);
+  assert.ok(Math.abs(noHelm - 22.001) < 0.01, `ohne Helm ${noHelm}`);
+});
