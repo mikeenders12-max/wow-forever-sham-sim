@@ -69,13 +69,15 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
     }
     if (!/^(Equip|Anlegen):/i.test(line)) continue;
     m = line.match(/\+(\d+) Attack Power/i);
-    if (m && !/when fighting|in Cat|Bear/i.test(line)) add('ap', Number(m[1]));
+    if (m && !/when fighting|against|in Cat|Bear/i.test(line)) add('ap', Number(m[1]));
     m = line.match(/critical strike by (\d+(?:\.\d+)?)%/i);
     if (m && !/spells/i.test(line)) add('crit', Number(m[1]));
     m = line.match(/chance to hit by (\d+(?:\.\d+)?)%/i);
     if (m && !/ranged|spells/i.test(line)) add('hit', Number(m[1]));
     m = line.match(/magical spells and effects by up to (\d+)/i);
     if (m && !/Humanoids|Undead|Demons|Beasts/i.test(line)) add('spellPower', Number(m[1]));
+    m = line.match(/damage done by up to (\d+) for all magical spells/i);
+    if (m) add('spellPower', Number(m[1]));
     m = line.match(/Nature spells and effects by up to (\d+)/i);
     if (m) add('natureSpellPower', Number(m[1]));
     m = line.match(/Fire spells and effects by up to (\d+)/i);
@@ -98,7 +100,8 @@ export interface ImportResult {
 }
 
 export function importExport(json: string): ImportResult {
-  const d = JSON.parse(json) as ExportData;
+  // Steuerzeichen (z. B. Tabs/Zeilenumbrüche aus Tooltips) sind in JSON-Strings verboten, außerhalb nur Leerraum
+  const d = JSON.parse(json.replace(/[\u0000-\u001f]/g, " ")) as ExportData;
   const warnings: string[] = [];
   if (d.class && d.class !== 'SHAMAN') warnings.push(`Klasse ist ${d.class}, nicht Schamane`);
   if (Array.isArray(d.auras) && d.auras.length > 0) {

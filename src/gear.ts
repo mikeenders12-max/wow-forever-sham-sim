@@ -104,7 +104,7 @@ function unusableReason(lines: string[], kind: ItemKind, level: number): string 
   const sub = typeLine.split('|')[1]?.trim() ?? '';
   if (/^Plate$/i.test(sub)) return 'Platte';
   if (/^Mail$/i.test(sub) && level < 40) return 'Schwere Rüstung erst ab Level 40';
-  if (/^(Sword|Polearm|Bow|Gun|Crossbow|Wand|Thrown|Libram|Idol)$/i.test(sub)) return `${sub} kann der Schamane nicht benutzen`;
+  if (/^(Sword|Polearm|Bow|Gun|Crossbow|Wand|Thrown|Libram|Idol|Fishing Poles?)$/i.test(sub)) return `${sub} kann der Schamane nicht benutzen`;
   if (kind === 'relic' && sub && !/Totem/i.test(sub)) return 'kein Totem';
   const cls = lines.find((l) => /^Classes:/i.test(l));
   if (cls && !/Shaman/i.test(cls)) return cls;

@@ -152,7 +152,7 @@ class Fight {
   }
 
   hasteMult(withFlurry: boolean): number {
-    let h = 1;
+    let h = this.s.meleeHaste;
     if (withFlurry) h *= 1 + TE.flurryPerRank * this.tal('flurry');
     if (this.t < this.rofUntil) h *= 1 + SPELLS.rageOfTheFarseer.haste;
     if (this.t < this.berserkUntil) h *= 1 + RACIALS.berserking.haste;

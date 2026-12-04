@@ -29,6 +29,8 @@ export interface BuffDef {
   /** Bonus-Schaden pro Waffentreffer (Wetzsteine/Gewichtssteine) */
   weaponDamage?: number;
   special?: 'windfuryTotem';
+  /** Nahkampftempo (0,15 = +15 %) */
+  meleeHaste?: number;
   /** Manatrank: stellt min-max Mana wieder her, 2 min Cooldown */
   manaPotion?: { min: number; max: number };
   meta: Meta;
@@ -90,6 +92,7 @@ export const BUFFS: Record<string, BuffDef> = {
   rallyingCry: { name: 'Rallying Cry of the Dragonslayer', minLevel: 1, cat: 'welt', group: 'rallyingCry', stats: { ap: 140, crit: 5, spellCrit: 10 }, meta: CL },
   songflower: { name: 'Songflower Serenade', minLevel: 1, cat: 'welt', group: 'songflower', stats: { str: 15, agi: 15, sta: 15, int: 15, spi: 15, crit: 5, spellCrit: 5 }, meta: CL },
   spiritOfZandalar: { name: 'Spirit of Zandalar (+15 % Werte)', minLevel: 1, cat: 'welt', group: 'zandalar', statMultiplier: 1.15, meta: CL },
+  warchiefsBlessing: { name: "Warchief's Blessing (+15 % Tempo, +10 mp5)", minLevel: 1, cat: 'welt', group: 'warchief', meleeHaste: 0.15, stats: { mp5: 10 }, meta: { status: 'bestätigt', quelle: 'Export 2026-12-04: Angriffstempo 3,2 -> 2,783 (= /1,15), Regeneration +2/s (= 10 mp5)' } },
   fengusFerocity: { name: "Fengus' Ferocity (+200 AP)", minLevel: 1, cat: 'welt', group: 'fengus', stats: { ap: 200 }, meta: CL },
   slipkiksSavvy: { name: "Slip'kik's Savvy (+3 % Zauberkrit)", minLevel: 1, cat: 'welt', group: 'slipkik', stats: { spellCrit: 3 }, meta: CL },
 };

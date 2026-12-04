@@ -31,6 +31,8 @@ export interface CharStats {
   /** Bester mitgenommener Manatrank (oder undefined) */
   manaPotion?: { min: number; max: number };
   flametonguePerHit: number;
+  /** Tempo-Multiplikator aus Buffs (z. B. Warchief's Blessing 1,15) */
+  meleeHaste: number;
 }
 
 export function lerpTable(points: [number, number][], x: number): number {
@@ -145,11 +147,13 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
   let mult = 1;
   let weaponBonusDamage = 0;
   let wfTotem = false;
+  let meleeHaste = 1;
   let manaPotion: { min: number; max: number } | undefined;
   for (const d of defs) {
     if (d.manaPotion && (!manaPotion || d.manaPotion.max > manaPotion.max)) manaPotion = d.manaPotion;
     sum(d.stats);
     if (d.statMultiplier) mult *= d.statMultiplier;
+    if (d.meleeHaste) meleeHaste *= 1 + d.meleeHaste;
     if (d.weaponDamage) weaponBonusDamage = Math.max(weaponBonusDamage, d.weaponDamage); // nur ein Stein gleichzeitig
     if (d.special === 'windfuryTotem') wfTotem = true;
   }
@@ -209,7 +213,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: C.regenBase + spi * C.regenPerSpirit,
-      weaponBonusDamage, windfury, flametonguePerHit, manaPotion,
+      weaponBonusDamage, windfury, flametonguePerHit, manaPotion, meleeHaste,
     },
   };
 }

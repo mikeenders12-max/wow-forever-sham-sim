@@ -22,7 +22,7 @@ end
 -- Minimaler JSON-Encoder ------------------------------------------------------
 local function esc(s)
   s = tostring(s)
-  s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", ""):gsub("\t", " ")
+  s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", ""):gsub("%c", " ")
   s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
   return s
 end
