@@ -1,0 +1,251 @@
+import { CONSUMABLES, WINDFURY_TOTEM, resolveBuff, type BuffDef } from './data/buffs.ts';
+import {
+  BASE_MANA, COMBAT_CONSTANTS as C, FLAMETONGUE, RACE_MODS, ROCKBITER, SHAMAN_BASE, TALENTS,
+  TALENT_EFFECTS as TE, WINDFURY_WEAPON,
+} from './data/shaman.ts';
+import { EMPTY_STATS, type Encounter, type Profile, type Stats } from './types.ts';
+
+export interface CharStats {
+  level: number;
+  str: number; agi: number; sta: number; int: number; spi: number;
+  /** AP ohne temporäre Effekte, inkl. Rockbiter */
+  ap: number;
+  /** Grund-AP (Level + Stärke), Basis für Blood Fury */
+  baseAp: number;
+  meleeCrit: number; // %
+  /** Anteil aus Grundwert und Beweglichkeit (wird von höheren Gegnern nicht als „Aura-Krit“ unterdrückt) */
+  meleeCritBase: number;
+  meleeHit: number; // %
+  expertise: number;
+  spellPower: number;
+  /** Zauberschaden inkl. Schul-Bonus */
+  spNature: number;
+  spFire: number;
+  spellCrit: number; // %
+  spellHit: number; // %
+  maxMana: number;
+  baseMana: number;
+  mp5: number;
+  /** Mana pro Sekunde aus Willenskraft außerhalb der 5-Sekunden-Regel */
+  spiritRegen: number;
+  weaponBonusDamage: number;
+  windfury: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
+  /** Windfury Totem (Gruppenbuff), eigener Wurf neben Windfury Weapon */
+  windfuryTotem: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
+  /** Bester mitgenommener Manatrank (oder undefined) */
+  manaPotion?: { min: number; max: number };
+  flametonguePerHit: number;
+  /** Tempo-Multiplikator aus Buffs (z. B. Warchief's Blessing 1,15) */
+  meleeHaste: number;
+}
+
+export function lerpTable(points: [number, number][], x: number): number {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    const [x0, y0] = points[i - 1];
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return points[points.length - 1][1];
+}
+
+/** Höchster Rang, der auf diesem Level gelernt ist. */
+export function rankAt<T extends { level: number }>(ranks: T[], level: number, maxRank?: number): T | undefined {
+  let best: T | undefined;
+  ranks.forEach((r, i) => {
+    if (r.level <= level && (maxRank === undefined || i < maxRank)) best = r;
+  });
+  return best;
+}
+
+export function agiPerCrit(level: number): number {
+  return C.agiPerCritAt60 * (0.25 + (0.75 * level) / 60);
+}
+
+export function intPerSpellCrit(level: number): number {
+  return C.intPerSpellCritAt60 * (0.25 + (0.75 * level) / 60);
+}
+
+/** Mana pro Sekunde aus Willenskraft (außerhalb der 5-Sekunden-Regel): bis 50 Wille Spi/4, darüber 6,25 + Spi/8 */
+export function spiritRegen(spi: number): number {
+  return spi <= C.regenSpiritThreshold ? spi * C.regenPerSpiritLow : C.regenBase + spi * C.regenPerSpirit;
+}
+
+export function baseStats(profile: Profile): Pick<Stats, 'str' | 'agi' | 'sta' | 'int' | 'spi'> {
+  const r = RACE_MODS[profile.race];
+  const out = { str: 0, agi: 0, sta: 0, int: 0, spi: 0 };
+  const pts = SHAMAN_BASE.points;
+  let i = 0;
+  while (i < pts.length - 2 && profile.level > pts[i + 1].level) i++;
+  const [a, b] = [pts[i], pts[i + 1]];
+  const t = Math.max(0, Math.min(1, (profile.level - a.level) / (b.level - a.level)));
+  for (const k of ['str', 'agi', 'sta', 'int', 'spi'] as const) {
+    const fromTable = a[k] + (b[k] - a[k]) * t + r[k];
+    out[k] = profile.baseStats?.[k] ?? Math.round(fromTable);
+  }
+  return out;
+}
+
+export function rockbiterAp(level: number, maxRank?: number): number {
+  const ranks = ROCKBITER.ranks;
+  let idx = -1;
+  for (let i = 0; i < ranks.length; i++) if (ranks[i].level <= level && (maxRank === undefined || i < maxRank)) idx = i;
+  if (idx < 0) return 0;
+  const r = ranks[idx];
+  return Math.min(r.max, r.ap + r.perLevel * (level - r.level));
+}
+
+/** Flametongue-Feuerschaden pro Treffer (ohne Talent) für ein Waffentempo. */
+export function flametongueDamage(level: number, speed: number, maxRank?: number): number {
+  const r = rankAt(FLAMETONGUE.ranks, level, maxRank);
+  if (!r) return 0;
+  const t = Math.max(0, Math.min(1, (speed - FLAMETONGUE.speedLow) / (FLAMETONGUE.speedHigh - FLAMETONGUE.speedLow)));
+  return (r.min + (r.max - r.min) * t) / FLAMETONGUE.tooltipIncludesEw;
+}
+
+/** Raid-Instanz? Dann wirken Weltbuffs (Warchief's Blessing, Songflower, ...) in Forever nicht. */
+export function isRaid(enc?: Pick<Encounter, 'raid'>): boolean {
+  return !!enc?.raid;
+}
+
+export function activeBuffDefs(profile: Profile, enc?: Pick<Encounter, 'raid'>): { defs: BuffDef[]; warnings: string[] } {
+  const defs: BuffDef[] = [];
+  const warnings: string[] = [];
+  const groups = new Map<string, string>();
+  const raid = isRaid(enc);
+  const skippedWorld: string[] = [];
+  const take = (id: string, d: BuffDef | undefined, kind: string, tooLow = false) => {
+    if (!d) { warnings.push(`Unbekannte${kind}: ${id}`); return; }
+    if (raid && d.cat === 'welt') { skippedWorld.push(d.name.replace(/ \(.*\)$/, '')); return; }
+    if (d.group) {
+      const other = groups.get(d.group);
+      if (other) { warnings.push(`${d.name} stapelt nicht mit ${other}, nur der erste zählt`); return; }
+      groups.set(d.group, d.name);
+    }
+    if (tooLow || (d.cat !== 'gruppe' && d.cat !== 'welt' && d.minLevel > profile.level)) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
+    defs.push(d);
+  };
+  for (const id of profile.buffs) {
+    const r = resolveBuff(id, profile.level);
+    take(id, r.def, 'r Buff', r.tooLow);
+  }
+  for (const id of profile.consumables) take(id, CONSUMABLES[id], 's Verbrauchsgut');
+  if (skippedWorld.length) warnings.push(`Raid: Weltbuffs wirken nicht und werden ignoriert (${skippedWorld.join(', ')})`);
+  return { defs, warnings };
+}
+
+export function validateTalents(profile: Profile): string[] {
+  const warnings: string[] = [];
+  const available = Math.max(0, profile.level - 9) + (profile.bonusTalentPoints ?? 0);
+  const perTree: Record<string, number> = {};
+  let total = 0;
+  for (const [id, pts] of Object.entries(profile.talents)) {
+    const def = TALENTS[id];
+    if (!def) { warnings.push(`Unbekanntes Talent: ${id}`); continue; }
+    if (pts > def.maxRank) warnings.push(`${def.name}: max. ${def.maxRank} Punkte`);
+    perTree[def.tree] = (perTree[def.tree] ?? 0) + pts;
+    total += pts;
+  }
+  if (total > available) warnings.push(`${total} Talentpunkte vergeben, auf Level ${profile.level} gibt es nur ${available}`);
+  for (const [id, pts] of Object.entries(profile.talents)) {
+    const def = TALENTS[id];
+    if (def?.requiresTreePoints && pts > 0) {
+      const inTree = (perTree[def.tree] ?? 0) - pts;
+      if (inTree < def.requiresTreePoints) warnings.push(`${def.name} braucht ${def.requiresTreePoints} Punkte im Baum (vorher), hast ${inTree}`);
+    }
+  }
+  return warnings;
+}
+
+export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'creatureType' | 'forest'>): { stats: CharStats; warnings: string[] } {
+  const lvl = profile.level;
+  const tal = (id: string) => profile.talents[id] ?? 0;
+  const kr = profile.knownRanks ?? {};
+  const { defs, warnings } = activeBuffDefs(profile, enc);
+
+  const add: Stats = { ...EMPTY_STATS };
+  const sum = (s: Partial<Stats> | undefined) => {
+    if (!s) return;
+    for (const k of Object.keys(s) as (keyof Stats)[]) add[k] += s[k] ?? 0;
+  };
+  sum(profile.gear);
+  for (const c of profile.conditional ?? []) {
+    if ((c.forest && enc?.forest) || (c.creature && c.creature === enc?.creatureType)) sum(c.stats);
+  }
+  let mult = 1;
+  let weaponBonusDamage = 0;
+  let wfTotem = false;
+  let meleeHaste = 1;
+  let manaPotion: { min: number; max: number } | undefined;
+  for (const d of defs) {
+    if (d.manaPotion && (!manaPotion || d.manaPotion.max > manaPotion.max)) manaPotion = d.manaPotion;
+    sum(d.stats);
+    if (d.statMultiplier) mult *= d.statMultiplier;
+    if (d.meleeHaste) meleeHaste *= 1 + d.meleeHaste;
+    if (d.weaponDamage) weaponBonusDamage = Math.max(weaponBonusDamage, d.weaponDamage); // nur ein Stein gleichzeitig
+    if (d.special === 'windfuryTotem') wfTotem = true;
+  }
+
+  if (add.haste) meleeHaste *= 1 + add.haste / 100;
+  const b = baseStats(profile);
+  const str = (b.str + add.str) * mult;
+  const agi = (b.agi + add.agi) * mult;
+  const sta = (b.sta + add.sta) * mult;
+  const int = (b.int + add.int) * mult * (1 + TE.ancestralKnowledgeIntPct * tal('ancestralKnowledge'));
+  const spi = (b.spi + add.spi) * mult;
+
+  const baseAp = 2 * lvl + 2 * str - 20;
+  let ap = baseAp + add.ap + int * TE.mentalDexterityPerRank * tal('mentalDexterity');
+  if (profile.imbue === 'rockbiter') {
+    ap += rockbiterAp(lvl, kr.rockbiter) * (1 + TE.elementalWeaponsRockbiter[tal('elementalWeapons')]);
+  }
+
+  const meleeCrit = C.baseMeleeCrit + agi / agiPerCrit(lvl) + add.crit + tal('thunderingStrikes');
+  const spellCrit = C.baseSpellCrit + int / intPerSpellCrit(lvl) + add.spellCrit + tal('thunderingStrikes');
+
+  const baseMana = Math.round(lerpTable(BASE_MANA.points, lvl));
+  const maxMana = baseMana + Math.min(int, 20) + 15 * Math.max(0, int - 20);
+
+  let windfury: CharStats['windfury'] = { source: 'none', ap: 0, chance: 0, extraAttacks: 0 };
+  if (profile.imbue === 'windfury') {
+    const r = rankAt(WINDFURY_WEAPON.ranks, lvl, kr.windfuryWeapon);
+    if (r) windfury = { source: 'weapon', ap: r.ap * (1 + TE.elementalWeaponsWindfury[tal('elementalWeapons')]), chance: WINDFURY_WEAPON.procChance, extraAttacks: WINDFURY_WEAPON.extraAttacks };
+    else warnings.push(`Windfury Weapon erst ab Level ${WINDFURY_WEAPON.ranks[0].level}`);
+  }
+  // Forever: Windfury Totem ist ein Gruppenbuff und wirkt zusätzlich zu jedem Imbue (laut Spieler bestätigt)
+  let windfuryTotem: CharStats['windfury'] = { source: 'none', ap: 0, chance: 0, extraAttacks: 0 };
+  if (wfTotem) {
+    const r = rankAt(WINDFURY_TOTEM.ranks, lvl, kr.windfuryTotem);
+    if (r) windfuryTotem = { source: 'totem', ap: r.ap, chance: WINDFURY_TOTEM.procChance, extraAttacks: 1 };
+    else warnings.push(`Windfury Totem erst ab Level ${WINDFURY_TOTEM.ranks[0].level}`);
+  }
+  if (wfTotem && profile.buffs.some((id) => id.startsWith('graceOfAir'))) {
+    warnings.push('Windfury Totem und Grace of Air gleichzeitig gehen nur mit zwei Schamanen in der Gruppe');
+  }
+
+  let flametonguePerHit = 0;
+  if (profile.imbue === 'flametongue') {
+    const ft = flametongueDamage(lvl, profile.weapon.speed, kr.flametongue);
+    if (ft > 0) flametonguePerHit = ft * (1 + TE.elementalWeaponsFlametongue[tal('elementalWeapons')]);
+    else warnings.push(`Flametongue Weapon erst ab Level ${FLAMETONGUE.ranks[0].level}`);
+  }
+  if (profile.imbue === 'rockbiter' && rockbiterAp(lvl, kr.rockbiter) === 0) warnings.push('Rockbiter nicht verfügbar');
+
+  warnings.push(...validateTalents(profile));
+
+  return {
+    warnings,
+    stats: {
+      level: lvl, str, agi, sta, int, spi,
+      ap, baseAp,
+      meleeCrit, meleeCritBase: C.baseMeleeCrit + agi / agiPerCrit(lvl), meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
+      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
+      spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
+      maxMana, baseMana, mp5: add.mp5,
+      spiritRegen: spiritRegen(spi),
+      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste,
+    },
+  };
+}
