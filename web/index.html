@@ -30,7 +30,7 @@ h1,h2,h3,h4,.fig{font-family:"Barlow Condensed",Inter,sans-serif}
 .sticky{display:none}
 main.wrap{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:28px;padding-block:24px 48px;align-items:start}
 #controls{position:sticky;top:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
-#tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:0;padding:8px 8px 0;border-bottom:1px solid var(--line)}
+#tabs{flex:none;display:flex;flex-wrap:wrap;gap:0;padding:8px 8px 0;border-bottom:1px solid var(--line)}
 #tabs button{flex:none;font:600 14px Inter,sans-serif;background:none;border:0;color:var(--mute);padding:9px 7px 10px;border-bottom:3px solid transparent;cursor:pointer;min-height:40px}
 #tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--blue)}
 #panel{padding:14px 16px 20px;overflow:auto}
