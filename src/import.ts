@@ -2,7 +2,7 @@
  * Wandelt den JSON-Text aus dem Addon (/enhexport) in ein Sim-Profil um.
  * Exportiere am besten ohne Buffs, Elixiere und Imbue, dann ist „Gear = Gesamt − Grundwert“ exakt.
  */
-import { TALENTS } from './data/shaman.ts';
+import { COMBAT_CONSTANTS, TALENTS } from './data/shaman.ts';
 import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponType } from './types.ts';
 
 interface ExportStat { base?: number; total?: number; pos?: number; neg?: number }
@@ -52,8 +52,8 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
   const add = (k: keyof Stats, v: number) => { out[k] = (out[k] ?? 0) + v; };
   for (const raw of lines ?? []) {
     const line = raw.trim();
-    let m = line.match(/^\+(\d+) ([A-Za-zäöü]+)$/);
-    if (m && STAT_WORDS[m[2].toLowerCase()]) { add(STAT_WORDS[m[2].toLowerCase()], Number(m[1])); continue; }
+    let m = line.match(/^([+-])(\d+) ([A-Za-zäöü]+)$/);
+    if (m && STAT_WORDS[m[3].toLowerCase()]) { add(STAT_WORDS[m[3].toLowerCase()], Number(m[2]) * (m[1] === '-' ? -1 : 1)); continue; }
     if (/^(Enchanted|Verzaubert):/i.test(line)) {
       for (const e of line.matchAll(/([A-Za-zäöü]+) \+(\d+)/g)) {
         const k = STAT_WORDS[e[1].toLowerCase()];
@@ -63,15 +63,31 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
       if (m) add('ap', Number(m[1]));
       continue;
     }
+    m = line.match(/^Restores \+?(\d+) mana per 5 sec/i);
+    if (m) { add('mp5', Number(m[1])); continue; }
     if (!/^(Equip|Anlegen):/i.test(line)) continue;
     m = line.match(/\+(\d+) Attack Power/i);
-    if (m && !/when fighting|in Cat|Bear/i.test(line)) add('ap', Number(m[1]));
+    if (m && !/when fighting|in Cat|Bear|against|ranged/i.test(line)) add('ap', Number(m[1]));
     m = line.match(/critical strike by (\d+(?:\.\d+)?)%/i);
     if (m && !/spells/i.test(line)) add('crit', Number(m[1]));
+    m = line.match(/critical strike with spells by (\d+(?:\.\d+)?)%/i);
+    if (m) add('spellCrit', Number(m[1]));
     m = line.match(/chance to hit by (\d+(?:\.\d+)?)%/i);
     if (m && !/ranged|spells/i.test(line)) add('hit', Number(m[1]));
+    m = line.match(/chance to hit with spells by (\d+(?:\.\d+)?)%/i);
+    if (m) add('spellHit', Number(m[1]));
+    // Forever: Expertise steht als „weniger Dodge/Parry in %“ auf den Items
+    m = line.match(/to be Dodged or Parried by (\d+(?:\.\d+)?)%/i);
+    if (m) add('expertise', Number(m[1]) / COMBAT_CONSTANTS.expertisePerPoint);
     m = line.match(/magical spells and effects by up to (\d+)/i);
-    if (m && !/Humanoids|Undead|Demons|Beasts/i.test(line)) add('spellPower', Number(m[1]));
+    if (m && !/Humanoids|Undead|Demons|Beasts|Elementals|Dragonkin/i.test(line) && !/Increases healing done by/i.test(line)) {
+      add('spellPower', Number(m[1]));
+    }
+    // Ältere Classic-Formulierungen
+    m = line.match(/healing done by up to \d+ and damage done by up to (\d+)/i);
+    if (m) add('spellPower', Number(m[1]));
+    m = line.match(/Increases spell damage and healing by up to (\d+)/i);
+    if (m) add('spellPower', Number(m[1]));
     m = line.match(/Nature spells and effects by up to (\d+)/i);
     if (m) add('natureSpellPower', Number(m[1]));
     m = line.match(/Fire spells and effects by up to (\d+)/i);

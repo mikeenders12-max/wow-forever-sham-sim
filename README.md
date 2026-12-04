@@ -29,6 +29,28 @@ node src/cli.ts --import export.txt > profiles/mein-schamane.json  # Addon-Expor
 npm test
 ```
 
+## Gear-Upgrades aus Dungeon-Loot
+
+`src/data/loot.json` enthält alle Dungeons (und Raids) von WoW: Forever mit Bossen, Flügeln, Dungeon-Quests und
+2.787 ausrüstbaren Items (Slot, Typ, Werte, Level-Voraussetzung). Quelle ist die Datenbank des Addons
+[Forever Loot](https://github.com/eelliott4517/forever-loot) (Wowhead-Forever-Datenbank, wowtbc.gg, warcraft.wiki.gg,
+Stand 2026-11-21). Jedes Item trägt seine Herkunft: `forever`, `forever-neu` (von Forever hinzugefügt),
+`classic` (nur Classic-Daten, in Forever evtl. ersetzt) oder `forever-unbestätigt`.
+
+```bash
+node src/cli.ts --upgrades export.txt                     # Questen-Weights, Level aus dem Export
+node src/cli.ts --upgrades export.txt --gewichte boss     # Hit zählt (gegen Bosse)
+node src/cli.ts --upgrades export.txt --vorlauf 4 --top 5 # auch Items bis 4 Level über dir
+node src/cli.ts --upgrades export.txt --profil profiles/mike-troll-52.json --gegner questen  # Weights frisch aus der Sim
+node tools/build-loot.ts                                  # Lootdatenbank neu erzeugen
+```
+
+Jedes Item bekommt einen Wert in AP-Äquivalent (Stat × Weight) und wird je Slot mit dem angelegten verglichen
+(Ringe und Schmuck gegen das schwächere Teil, Verzauberungen zählen nicht). Gefiltert wird nach Level (Item und
+Instanz/Quest), Fraktion, Klassenquests und für Schamanen nutzbaren Rüstungs- und Waffentypen. Waffen werden
+zusätzlich mit der Sim verglichen, weil Tempo, Stormstrike und Windfury nicht in den Weights stecken.
+Procs, Use-Effekte und Resistenzen gehen nicht in die Bewertung ein und stehen als Hinweis darunter.
+
 ## Daten aus dem Spiel holen
 
 1. Ordner `addon/EnhSimExport` nach `World of Warcraft/_classic_.../Interface/AddOns/` kopieren
@@ -59,6 +81,8 @@ src/combat.ts  Treffertabelle, Rüstung, Zaubertreffer
 src/stats.ts   Charakterwerte aus Level, Rasse, Gear, Buffs, Talenten
 src/sim.ts     Kampfsimulation und Rotation
 src/weights.ts Stat Weights
+src/upgrades.ts Gear-Upgrades aus Dungeon-Loot
+tools/         build-loot.ts: Lootdatenbank erzeugen
 src/optimize.ts Rotationsoptimierer
 src/import.ts  Addon-Export -> Profil
 addon/         WoW-Addon EnhSimExport
@@ -66,4 +90,4 @@ addon/         WoW-Addon EnhSimExport
 
 ## Nächste Schritte
 
-Web-Oberfläche (Web Worker), Maelstrom Weapon / Lightning-Bolt-Weaving, Itemdatenbank, Upgrade-Planer nach Quests (wie GearQuest), Kalibrierung mit Kampflogs.
+Web-Oberfläche (Web Worker), Maelstrom Weapon / Lightning-Bolt-Weaving, Upgrades aus normalen Quests und Berufen (wie GearQuest), Kalibrierung mit Kampflogs.
