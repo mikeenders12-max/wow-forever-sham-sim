@@ -22,7 +22,7 @@ interface ExportData {
   auras?: string[];
 }
 
-const RACE_MAP: Record<string, Race> = { Orc: 'orc', Tauren: 'tauren', Troll: 'troll', Dwarf: 'dwarf' };
+const RACE_MAP: Record<string, Race> = { Orc: 'orc', Tauren: 'tauren', Troll: 'troll', Dwarf: 'dwarf', Skyborne: 'skyborne' };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
@@ -41,6 +41,45 @@ export function parseWeaponTooltip(lines: string[] | undefined): Weapon | undefi
   return { min: Number(dmg[1]), max: Number(dmg[2]), speed: Number(speed[1].replace(',', '.')), twoHand, type };
 }
 
+const STAT_WORDS: Record<string, 'str' | 'agi' | 'sta' | 'int' | 'spi'> = {
+  strength: 'str', stärke: 'str', agility: 'agi', beweglichkeit: 'agi', stamina: 'sta', ausdauer: 'sta',
+  intellect: 'int', intelligenz: 'int', spirit: 'spi', willenskraft: 'spi',
+};
+
+/** Liest Werte aus den Tooltip-Zeilen eines Items (englischer Client; deutsche Begriffe teilweise). */
+export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
+  const out: Partial<Stats> = {};
+  const add = (k: keyof Stats, v: number) => { out[k] = (out[k] ?? 0) + v; };
+  for (const raw of lines ?? []) {
+    const line = raw.trim();
+    let m = line.match(/^\+(\d+) ([A-Za-zäöü]+)$/);
+    if (m && STAT_WORDS[m[2].toLowerCase()]) { add(STAT_WORDS[m[2].toLowerCase()], Number(m[1])); continue; }
+    if (/^(Enchanted|Verzaubert):/i.test(line)) {
+      for (const e of line.matchAll(/([A-Za-zäöü]+) \+(\d+)/g)) {
+        const k = STAT_WORDS[e[1].toLowerCase()];
+        if (k) add(k, Number(e[2]));
+      }
+      m = line.match(/\+(\d+) Attack Power/i);
+      if (m) add('ap', Number(m[1]));
+      continue;
+    }
+    if (!/^(Equip|Anlegen):/i.test(line)) continue;
+    m = line.match(/\+(\d+) Attack Power/i);
+    if (m && !/when fighting|in Cat|Bear/i.test(line)) add('ap', Number(m[1]));
+    m = line.match(/critical strike by (\d+(?:\.\d+)?)%/i);
+    if (m && !/spells/i.test(line)) add('crit', Number(m[1]));
+    m = line.match(/chance to hit by (\d+(?:\.\d+)?)%/i);
+    if (m && !/ranged|spells/i.test(line)) add('hit', Number(m[1]));
+    m = line.match(/magical spells and effects by up to (\d+)/i);
+    if (m && !/Humanoids|Undead|Demons|Beasts/i.test(line)) add('spellPower', Number(m[1]));
+    m = line.match(/Nature spells and effects by up to (\d+)/i);
+    if (m) add('spellPower', Number(m[1]));
+    m = line.match(/Restores (\d+) mana per 5 sec/i);
+    if (m) add('mp5', Number(m[1]));
+  }
+  return out;
+}
+
 export interface ImportResult {
   profile: Profile;
   warnings: string[];
@@ -57,21 +96,32 @@ export function importExport(json: string): ImportResult {
   const race = RACE_MAP[d.race ?? ''] ?? 'skyborne';
   if (!RACE_MAP[d.race ?? '']) warnings.push(`Rasse „${d.race}“ als Skyborne übernommen`);
 
+  // UnitStat liefert Gesamtwert und grünen Bonus (pos). Nackter Grundwert = Gesamt − pos + neg.
   const baseStats: Partial<Stats> = {};
-  const gear: Partial<Stats> = {};
   for (const k of ['str', 'agi', 'sta', 'int', 'spi'] as const) {
     const s = d.stats?.[k];
-    if (s?.base !== undefined) baseStats[k] = s.base;
-    if (s?.total !== undefined && s.base !== undefined) gear[k] = s.total - s.base;
+    const total = s?.total ?? s?.base;
+    if (total !== undefined) baseStats[k] = total - (s?.pos ?? 0) + (s?.neg ?? 0);
   }
-  if (d.attackPower?.pos) gear.ap = d.attackPower.pos; // AP direkt von Items (z. B. +AP-Ringe)
-  if (d.meleeHit) gear.hit = d.meleeHit;
-  if (d.spellHit) gear.spellHit = d.spellHit;
-  if (d.spellPowerNature) gear.spellPower = d.spellPowerNature;
+
+  // Ausrüstungswerte direkt aus den Item-Tooltips (genauer als pos, das auch Talente enthält)
+  const gear: Partial<Stats> = {};
+  const gearSlots = d.gear && !Array.isArray(d.gear) ? d.gear : {};
+  for (const item of Object.values(gearSlots)) {
+    for (const [k, v] of Object.entries(parseItemTooltip(item.tooltip)) as [keyof Stats, number][]) {
+      gear[k] = (gear[k] ?? 0) + v;
+    }
+  }
+  // Hit aus Talenten: GetHitModifier enthält im Forever-Client offenbar keine Item-Werte
+  if (d.meleeHit) gear.hit = (gear.hit ?? 0) + d.meleeHit;
+  if (d.spellHit) gear.spellHit = (gear.spellHit ?? 0) + d.spellHit;
+  if (d.meleeHit) warnings.push(`${d.meleeHit} % Hit aus Talenten übernommen (Quelle-Talent unbekannt)`);
 
   const talents: Record<string, number> = {};
   const byName = new Map(Object.entries(TALENTS).map(([id, t]) => [norm(t.name), id]));
-  for (const tab of d.talents ?? []) {
+  const talentTabs = Array.isArray(d.talents) ? d.talents : [];
+  if (talentTabs.length === 0) warnings.push('Keine Talente im Export – bitte Addon 0.2 nutzen oder Talente im Profil eintragen');
+  for (const tab of talentTabs) {
     for (const t of tab.talents ?? []) {
       if (!t.name || !t.rank) continue;
       const id = byName.get(norm(t.name));
@@ -98,6 +148,6 @@ export function importExport(json: string): ImportResult {
       pullWithLightningBolt: true,
     },
     warnings,
-    spellTooltips: (d.spells ?? []).map((s) => ({ name: s.name, rank: s.rank, text: (s.tooltip ?? []).join(' / ') })),
+    spellTooltips: (Array.isArray(d.spells) ? d.spells : []).map((s) => ({ name: s.name, rank: s.rank, text: (s.tooltip ?? []).join(' / ') })),
   };
 }

@@ -188,7 +188,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
       level: lvl, str, agi, sta, int, spi,
       ap, baseAp,
       meleeCrit, meleeHit: add.hit, expertise: add.expertise,
-      spellPower: add.spellPower, spellCrit, spellHit: add.spellHit,
+      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'), spellCrit, spellHit: add.spellHit,
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: (spi / 5 + 17) / 2,
       weaponBonusDamage, windfury, flametonguePerHit, manaPotion,

@@ -79,7 +79,7 @@ test('Addon-Export wird in ein Profil umgewandelt', async () => {
   const { importExport } = await import('../src/import.ts');
   const json = JSON.stringify({
     level: 34, race: 'Orc', class: 'SHAMAN',
-    stats: { str: { base: 60, total: 85 }, agi: { base: 35, total: 40 }, sta: { base: 60, total: 80 }, int: { base: 55, total: 62 }, spi: { base: 60, total: 60 } },
+    stats: { str: { base: 85, total: 85, pos: 25 }, agi: { base: 40, total: 40, pos: 5 }, sta: { base: 80, total: 80, pos: 20 }, int: { base: 62, total: 62, pos: 7 }, spi: { base: 60, total: 60, pos: 0 } },
     attackPower: { base: 200, pos: 0, neg: 0 },
     gear: { mainHand: { tooltip: ['Rockhide Strongarm', 'Two-Hand | Mace', '61 - 92 Damage | Speed 3.30'] } },
     talents: [{ name: 'Enhancement', talents: [{ name: 'Thundering Strikes', rank: 5 }, { name: 'Brand New Talent', rank: 1 }] }],
@@ -88,10 +88,41 @@ test('Addon-Export wird in ein Profil umgewandelt', async () => {
   const r = importExport(json);
   assert.equal(r.profile.level, 34);
   assert.equal(r.profile.race, 'orc');
-  assert.equal(r.profile.gear.str, 25);
   assert.equal(r.profile.baseStats?.str, 60);
   assert.deepEqual(r.profile.weapon, { min: 61, max: 92, speed: 3.3, twoHand: true, type: 'mace' });
   assert.equal(r.profile.talents.thunderingStrikes, 5);
   assert.ok(r.warnings.some((w) => w.includes('Brand New Talent')));
   assert.equal(r.spellTooltips[0].text, 'Rockbiter Weapon / Increases attack power by 211.');
+});
+
+test('Echter Export (Troll 52): Import und Sim treffen die Ingame-Werte', async () => {
+  const { importExport } = await import('../src/import.ts');
+  const raw = readFileSync(new URL('./fixtures/export-troll-52.json', import.meta.url), 'utf8');
+  const exp = JSON.parse(raw);
+  const r = importExport(raw);
+  const p = r.profile;
+  assert.equal(p.race, 'troll');
+  assert.equal(p.level, 52);
+  assert.deepEqual(p.baseStats, { str: 77, agi: 48, sta: 82, int: 71, spi: 87 });
+  assert.equal(p.gear.str, 54);
+  assert.equal(p.gear.agi, 44);
+  assert.equal(p.gear.sta, 26);
+  assert.equal(p.gear.int, 90);
+  assert.equal(p.gear.spi, 56);
+  assert.equal(p.gear.ap, 48);
+  assert.equal(p.gear.crit, 2);
+  assert.equal(p.gear.spellPower, 26);
+  assert.deepEqual(p.weapon, { min: 117, max: 176, speed: 3.2, twoHand: true, type: 'axe' });
+
+  // Mit den aus den Werten erschlossenen Talenten muss die Sim die Charakterwerte reproduzieren
+  const talents = { thunderingStrikes: 5, mentalDexterity: 3, mentalQuickness: 3, ancestralKnowledge: 2 };
+  const { stats } = computeStats({ ...p, imbue: 'none', talents });
+  assert.ok(Math.abs(stats.int - exp.stats.int.total) < 1, `Int ${stats.int}`);
+  assert.ok(Math.abs(stats.ap - (exp.attackPower.base + exp.attackPower.pos)) < 2, `AP ${stats.ap}`);
+  assert.ok(Math.abs(stats.meleeCrit - exp.meleeCrit) < 0.1, `Crit ${stats.meleeCrit}`);
+  assert.ok(Math.abs(stats.spellPower - exp.spellPowerNature) < 1, `SP ${stats.spellPower}`);
+  assert.ok(Math.abs(stats.maxMana - exp.mana) < 10, `Mana ${stats.maxMana}`);
+  // Waffenschaden laut Charakterfenster: Waffe + AP/14*Tempo, ohne Bonusfaktor
+  const shown = p.weapon.min + (stats.ap / 14) * p.weapon.speed;
+  assert.ok(Math.abs(shown - exp.damage.min) < 0.5, `Min-Schaden ${shown}`);
 });

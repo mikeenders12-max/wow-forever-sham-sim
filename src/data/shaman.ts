@@ -11,9 +11,9 @@ import type { Meta, Race, Stats } from '../types.ts';
 
 /** Klassen-Grundwerte (ohne Rasse) auf Level 1 und 60, dazwischen linear. */
 export const SHAMAN_BASE = {
-  meta: { status: 'geschätzt', quelle: 'Näherung an Classic; per Addon-Export ersetzen' } as Meta,
+  meta: { status: 'geschätzt', quelle: 'Level 60 so kalibriert, dass Troll Level 52 (Export 2026-12-04: Str 77, Agi 48, Sta 82, Int 71, Spi 87) passt' } as Meta,
   level1: { str: 21, agi: 20, sta: 21, int: 21, spi: 22 },
-  level60: { str: 85, agi: 52, sta: 94, int: 90, spi: 100 },
+  level60: { str: 85, agi: 50, sta: 92, int: 84, spi: 96 },
 };
 
 /** Rassen-Abweichung von den Klassen-Grundwerten. */
@@ -27,8 +27,8 @@ export const RACE_MODS: Record<Race, { meta: Meta; str: number; agi: number; sta
 
 /** Grund-Mana des Schamanen nach Level (Stützpunkte, dazwischen linear). */
 export const BASE_MANA = {
-  meta: { status: 'geschätzt' } as Meta,
-  points: [[1, 55], [10, 200], [20, 400], [30, 650], [40, 900], [50, 1100], [60, 1240]] as [number, number][],
+  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 aus Export (3548 Mana bei 167 Int); übrige Punkte geschätzt' } as Meta,
+  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [60, 1500]] as [number, number][],
 };
 
 export const COMBAT_CONSTANTS = {
@@ -42,8 +42,11 @@ export const COMBAT_CONSTANTS = {
   expertisePerPoint: 0.25,
   meleeCritMultiplier: 2.0,
   spellCritMultiplier: 1.5,
-  /** Waffenbeherrschung ist in Forever Grundfähigkeit; Höhe unbekannt (Classic-Talent: 10 %) */
-  weaponMasteryBaseline: 0.10,
+  /**
+   * Waffenbeherrschung ist in Forever Grundfähigkeit, erhöht aber NICHT den Waffenschaden:
+   * Export Level 52 zeigt 245-304 = Waffe 117-176 + AP/14*3,2 exakt, Faktor 1,0 (bestätigt).
+   */
+  weaponMasteryBaseline: 0,
   shockCooldown: 6,
   gcd: 1.5,
   totemGcd: 1.0, // Forever: 1,0 s (Blizzard Class Deep Dive)
@@ -208,7 +211,8 @@ export interface TalentDef {
 export const TALENTS: Record<string, TalentDef> = {
   thunderingStrikes: { name: 'Thundering Strikes', tree: 'enhancement', maxRank: 5, meta: { status: 'forever-quelle', quelle: '+1 % Crit pro Punkt für alle Angriffe und Zauber (Höhe aus Classic)' } },
   ancestralKnowledge: { name: 'Ancestral Knowledge', tree: 'enhancement', maxRank: 5, meta: { status: 'geschätzt', quelle: 'Forever: Int statt Mana; +2 % pro Punkt angenommen' } },
-  mentalDexterity: { name: 'Mental Dexterity', tree: 'enhancement', maxRank: 3, meta: { status: 'forever-quelle', quelle: 'Mobalytics: 3/3 = 100 % der Int als AP' } },
+  mentalDexterity: { name: 'Mental Dexterity', tree: 'enhancement', maxRank: 3, meta: { status: 'bestätigt', quelle: '3/3 = 100 % der Int als AP; Export Level 52: AP 513 = 2*52 + 2*131 - 20 + 167 Int' } },
+  mentalQuickness: { name: 'Mental Quickness', tree: 'enhancement', maxRank: 3, meta: { status: 'bestätigt', quelle: '3/3 = 30 % der Int als Zauberschaden; Export Level 52: 76 SP = 26 Items + 50 (167 Int)' } },
   improvedLightningShield: { name: 'Improved Lightning Shield', tree: 'enhancement', maxRank: 3, meta: { status: 'classic', quelle: '+5 % pro Punkt' } },
   elementalWeapons: { name: 'Elemental Weapons', tree: 'enhancement', maxRank: 3, meta: { status: 'classic', quelle: 'Rockbiter +7/14/20 %, Flametongue +5/10/15 %' } },
   shamanisticFocus: { name: 'Shamanistic Focus', tree: 'enhancement', maxRank: 1, requiresTreePoints: 11, meta: { status: 'geschätzt', quelle: 'Forever: Shocks und LS „stark“ billiger; 40 % angenommen' } },
@@ -227,6 +231,7 @@ export const TALENTS: Record<string, TalentDef> = {
 export const TALENT_EFFECTS = {
   ancestralKnowledgeIntPct: 0.02,
   mentalDexterityPerRank: 1 / 3,
+  mentalQuicknessPerRank: 0.10,
   improvedLightningShieldPerRank: 0.05,
   elementalWeaponsRockbiter: [0, 0.07, 0.14, 0.20],
   elementalWeaponsFlametongue: [0, 0.05, 0.10, 0.15],

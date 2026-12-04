@@ -1,7 +1,7 @@
-## Interface: 11507, 16000
+## Interface: 16001
 ## Title: EnhSim Export
 ## Notes: Exportiert Charakterwerte, Talente, Ausrüstung und Spell-Tooltips für den Enhancement-Sim.
-## Version: 0.1.0
+## Version: 0.2.0
 ## SavedVariables: EnhSimExportDB
 
 EnhSimExport.lua

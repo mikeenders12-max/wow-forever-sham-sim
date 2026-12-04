@@ -1,0 +1,50 @@
+{
+  "name": "Mike – Troll Level 52 (Talente teils geschätzt)",
+  "level": 52,
+  "race": "troll",
+  "baseStats": {
+    "str": 77,
+    "agi": 48,
+    "sta": 82,
+    "int": 71,
+    "spi": 87
+  },
+  "weapon": {
+    "min": 117,
+    "max": 176,
+    "speed": 3.2,
+    "twoHand": true,
+    "type": "axe"
+  },
+  "gear": {
+    "int": 90,
+    "spi": 56,
+    "ap": 48,
+    "sta": 26,
+    "str": 54,
+    "crit": 2,
+    "agi": 44,
+    "spellPower": 26,
+    "hit": 5.7,
+    "spellHit": 5
+  },
+  "talents": {
+    "thunderingStrikes": 5,
+    "ancestralKnowledge": 2,
+    "mentalDexterity": 3,
+    "mentalQuickness": 3,
+    "improvedLightningShield": 3,
+    "elementalWeapons": 3,
+    "shamanisticFocus": 1,
+    "flurry": 5,
+    "stormstrike": 1,
+    "improvedStormstrike": 2,
+    "toughness": 5
+  },
+  "imbue": "rockbiter",
+  "buffs": [
+    "strengthOfEarth3"
+  ],
+  "consumables": [],
+  "pullWithLightningBolt": true
+}

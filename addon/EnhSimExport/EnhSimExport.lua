@@ -85,6 +85,153 @@ local function tooltipLines(setter, ...)
   return lines
 end
 
+local function spellTooltip(spellID, bookIndex, bank)
+  if spellID and C_TooltipInfo and C_TooltipInfo.GetSpellByID then
+    local ok, info = pcall(C_TooltipInfo.GetSpellByID, spellID)
+    if ok and info and info.lines then
+      local lines = {}
+      for _, l in ipairs(info.lines) do
+        local lt, rt = l.leftText, l.rightText
+        if lt and lt ~= "" then lines[#lines + 1] = (rt and rt ~= "") and (lt .. " | " .. rt) or lt end
+      end
+      if #lines > 0 then return lines end
+    end
+  end
+  if spellID and scan.SetSpellByID then
+    local lines = tooltipLines(scan.SetSpellByID, spellID)
+    if lines and #lines > 0 then return lines end
+  end
+  if bookIndex and scan.SetSpellBookItem then
+    return tooltipLines(scan.SetSpellBookItem, bookIndex, bank)
+  end
+  return nil
+end
+
+local function spellCosts(spellID)
+  if not spellID then return nil end
+  local fn = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
+  local costs = safe(fn, spellID)
+  if type(costs) ~= "table" then return nil end
+  local out = {}
+  for _, c in ipairs(costs) do
+    out[#out + 1] = { type = c.type or c.name, cost = c.cost, pct = c.costPercent, minCost = c.minCost }
+  end
+  return out
+end
+
+-- Spellbuch: moderne API (C_SpellBook) zuerst, dann klassische
+local function collectSpells(d)
+  local spells = {}
+  if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
+    local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
+    local n = safe(C_SpellBook.GetNumSpellBookSkillLines) or 0
+    d.debug.spellApi = "C_SpellBook (" .. n .. " Reiter)"
+    for line = 1, n do
+      local info = safe(C_SpellBook.GetSpellBookSkillLineInfo, line)
+      if type(info) == "table" then
+        local offset, count = info.itemIndexOffset or 0, info.numSpellBookItems or 0
+        for i = offset + 1, offset + count do
+          local item = safe(C_SpellBook.GetSpellBookItemInfo, i, bank)
+          local spellID = type(item) == "table" and (item.spellID or item.actionID) or nil
+          local name, sub
+          if C_SpellBook.GetSpellBookItemName then name, sub = C_SpellBook.GetSpellBookItemName(i, bank) end
+          if type(item) == "table" and item.name then name = name or item.name end
+          if type(item) == "table" and item.subName then sub = sub or item.subName end
+          local isPassive = type(item) == "table" and item.isPassive or nil
+          if name then
+            spells[#spells + 1] = {
+              name = name, rank = sub, tab = info.name, spellID = spellID, passive = isPassive,
+              costs = spellCosts(spellID), tooltip = spellTooltip(spellID, i, bank),
+            }
+          end
+        end
+      end
+    end
+    if #spells > 0 then return spells end
+  end
+  local numTabs = safe(GetNumSpellTabs) or 0
+  d.debug.spellApi = "GetSpellTabInfo (" .. numTabs .. " Reiter)"
+  for tab = 1, numTabs do
+    local info = safeAll(GetSpellTabInfo, tab)
+    local offset, count = info[3] or 0, info[4] or 0
+    for i = offset + 1, offset + count do
+      local name, rank
+      if GetSpellBookItemName then name, rank = GetSpellBookItemName(i, BOOKTYPE_SPELL or "spell") end
+      if not name and GetSpellName then name, rank = GetSpellName(i, BOOKTYPE_SPELL or "spell") end
+      if name then
+        local spellID
+        if GetSpellBookItemInfo then spellID = select(2, GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")) end
+        spells[#spells + 1] = {
+          name = name, rank = rank, tab = info[1], spellID = spellID,
+          costs = spellCosts(spellID), tooltip = spellTooltip(spellID, i, BOOKTYPE_SPELL or "spell"),
+        }
+      end
+    end
+  end
+  return spells
+end
+
+-- Talente: klassische API, notfalls nach Laden der Talent-UI, dann C_Traits
+local function collectTalents(d)
+  local talents = {}
+  local function classic()
+    local tabs = safe(GetNumTalentTabs) or 0
+    for tab = 1, tabs do
+      local tabInfo = safeAll(GetTalentTabInfo, tab)
+      local t = { name = tabInfo[1], talents = {} }
+      local n = safe(GetNumTalents, tab) or 0
+      for i = 1, n do
+        local info = safeAll(GetTalentInfo, tab, i)
+        if info[1] == nil then info = safeAll(GetTalentInfo, tab, i, false, false, 1) end
+        if info[1] then
+          t.talents[#t.talents + 1] = {
+            name = info[1], tier = info[3], column = info[4], rank = info[5], maxRank = info[6],
+            tooltip = tooltipLines(scan.SetTalent, tab, i),
+          }
+        end
+      end
+      if #t.talents > 0 then talents[#talents + 1] = t end
+    end
+    return tabs
+  end
+  local tabs = classic()
+  d.debug.talentTabs = tabs
+  if #talents == 0 then
+    local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+    for _, ui in ipairs({ "Blizzard_TalentUI", "Blizzard_ClassTalentUI", "Blizzard_PlayerSpells" }) do safe(load, ui) end
+    d.debug.talentTabsAfterLoad = classic()
+  end
+  if #talents == 0 and C_ClassTalents and C_Traits then
+    local configID = safe(C_ClassTalents.GetActiveConfigID)
+    d.debug.traitConfig = configID
+    local config = configID and safe(C_Traits.GetConfigInfo, configID)
+    if type(config) == "table" and config.treeIDs then
+      local t = { name = "Traits", talents = {} }
+      for _, treeID in ipairs(config.treeIDs) do
+        for _, nodeID in ipairs(safe(C_Traits.GetTreeNodes, treeID) or {}) do
+          local node = safe(C_Traits.GetNodeInfo, configID, nodeID)
+          if type(node) == "table" and (node.activeRank or 0) > 0 then
+            local entryID = node.activeEntry and node.activeEntry.entryID or (node.entryIDs and node.entryIDs[1])
+            local entry = entryID and safe(C_Traits.GetEntryInfo, configID, entryID)
+            local def = type(entry) == "table" and entry.definitionID and safe(C_Traits.GetDefinitionInfo, entry.definitionID)
+            local spellID = type(def) == "table" and (def.spellID or def.overriddenSpellID) or nil
+            local name = spellID and ((C_Spell and C_Spell.GetSpellName and safe(C_Spell.GetSpellName, spellID)) or safe(GetSpellInfo, spellID))
+            t.talents[#t.talents + 1] = { name = name, rank = node.activeRank, maxRank = node.maxRanks, spellID = spellID, tooltip = spellTooltip(spellID) }
+          end
+        end
+      end
+      if #t.talents > 0 then talents[#talents + 1] = t end
+    end
+  end
+  -- Für die Fehlersuche: welche APIs gibt es überhaupt?
+  d.debug.api = {
+    GetNumTalentTabs = type(GetNumTalentTabs), GetTalentInfo = type(GetTalentInfo),
+    C_ClassTalents = type(C_ClassTalents), C_Traits = type(C_Traits), C_SpecializationInfo = type(C_SpecializationInfo),
+    C_SpellBook = type(C_SpellBook), GetSpellTabInfo = type(GetSpellTabInfo), C_TooltipInfo = type(C_TooltipInfo),
+  }
+  return talents
+end
+
 -- Datensammlung ----------------------------------------------------------------
 local STAT_NAMES = { "str", "agi", "sta", "int", "spi" }
 local SLOTS = {
@@ -94,7 +241,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.1.0" }
+  local d = { exporter = ADDON, version = "0.2.0", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")
@@ -139,40 +286,8 @@ local function collect()
     end
   end
 
-  d.talents = {}
-  local tabs = safe(GetNumTalentTabs) or 0
-  for tab = 1, tabs do
-    local tabInfo = safeAll(GetTalentTabInfo, tab)
-    local t = { name = tabInfo[1], talents = {} }
-    local n = safe(GetNumTalents, tab) or 0
-    for i = 1, n do
-      local info = safeAll(GetTalentInfo, tab, i)
-      t.talents[#t.talents + 1] = {
-        name = info[1], tier = info[3], column = info[4], rank = info[5], maxRank = info[6],
-        tooltip = tooltipLines(scan.SetTalent, tab, i),
-      }
-    end
-    d.talents[#d.talents + 1] = t
-  end
-
-  d.spells = {}
-  local numTabs = safe(GetNumSpellTabs) or 0
-  for tab = 1, numTabs do
-    local info = safeAll(GetSpellTabInfo, tab)
-    local offset, count = info[3] or 0, info[4] or 0
-    for i = offset + 1, offset + count do
-      local name, rank
-      if GetSpellBookItemName then name, rank = GetSpellBookItemName(i, BOOKTYPE_SPELL or "spell") end
-      if not name and GetSpellName then name, rank = GetSpellName(i, BOOKTYPE_SPELL or "spell") end
-      if name then
-        local setter = scan.SetSpellBookItem or scan.SetSpell
-        d.spells[#d.spells + 1] = {
-          name = name, rank = rank, tab = info[1],
-          tooltip = tooltipLines(setter, i, BOOKTYPE_SPELL or "spell"),
-        }
-      end
-    end
-  end
+  d.talents = collectTalents(d)
+  d.spells = collectSpells(d)
 
   d.auras = {}
   for i = 1, 40 do
