@@ -9,16 +9,20 @@ import type { Encounter, Profile, Stats } from './types.ts';
 
 export type WeightStat = keyof Stats | 'weaponDps';
 
+/**
+ * Große Schritte, damit das Rauschen relativ klein bleibt. Bei kurzen Mob-Kämpfen ist der
+ * DPS „gestuft“ (ein Schlag mehr oder weniger bis zum Kill), kleine Schritte gehen darin unter.
+ */
 export const WEIGHT_DELTAS: Partial<Record<WeightStat, number>> = {
-  str: 20,
-  agi: 20,
-  int: 20,
-  ap: 40,
-  crit: 1,
-  hit: 1,
-  expertise: 4,
-  spellPower: 30,
-  weaponDps: 2,
+  str: 50,
+  agi: 50,
+  int: 50,
+  ap: 100,
+  crit: 2,
+  hit: 2,
+  expertise: 8,
+  spellPower: 60,
+  weaponDps: 5,
 };
 
 export interface WeightResult {

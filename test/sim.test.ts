@@ -115,7 +115,7 @@ test('Echter Export (Troll 52): Import und Sim treffen die Ingame-Werte', async 
   assert.deepEqual(p.weapon, { min: 117, max: 176, speed: 3.2, twoHand: true, type: 'axe' });
 
   // Mit den aus den Werten erschlossenen Talenten muss die Sim die Charakterwerte reproduzieren
-  const talents = { thunderingStrikes: 5, mentalDexterity: 3, mentalQuickness: 3, ancestralKnowledge: 2 };
+  const talents = { thunderingStrikes: 5, mentalDexterity: 3, mentalQuickness: 2, ancestralKnowledge: 2 };
   const { stats } = computeStats({ ...p, imbue: 'none', talents });
   assert.ok(Math.abs(stats.int - exp.stats.int.total) < 1, `Int ${stats.int}`);
   assert.ok(Math.abs(stats.ap - (exp.attackPower.base + exp.attackPower.pos)) < 2, `AP ${stats.ap}`);
@@ -125,4 +125,26 @@ test('Echter Export (Troll 52): Import und Sim treffen die Ingame-Werte', async 
   // Waffenschaden laut Charakterfenster: Waffe + AP/14*Tempo, ohne Bonusfaktor
   const shown = p.weapon.min + (stats.ap / 14) * p.weapon.speed;
   assert.ok(Math.abs(shown - exp.damage.min) < 0.5, `Min-Schaden ${shown}`);
+});
+
+test('Export mit Addon 0.2: Talente kommen mit, Werte stimmen ohne Schätzung', async () => {
+  const { importExport } = await import('../src/import.ts');
+  const raw = readFileSync(new URL('./fixtures/export-troll-52-v2.json', import.meta.url), 'utf8');
+  const exp = JSON.parse(raw);
+  const r = importExport(raw);
+  const p = r.profile;
+  assert.equal(p.talents.tidalFocus, 5);
+  assert.equal(p.talents.flurry, 5);
+  assert.equal(p.talents.mentalQuickness, 2);
+  assert.equal(p.bonusTalentPoints, 5); // 48 Punkte auf Level 52 (Legacy)
+  assert.equal(p.gear.hit, 0.7); // Tidal Focus wird von der Sim gerechnet, nicht doppelt
+  const { stats, warnings } = computeStats({ ...p, imbue: 'none' });
+  assert.deepEqual(warnings.filter((w) => w.includes('Talentpunkte')), []);
+  assert.ok(Math.abs(stats.ap - (exp.attackPower.base + exp.attackPower.pos)) < 2, `AP ${stats.ap}`);
+  assert.ok(Math.abs(stats.meleeCrit - exp.meleeCrit) < 0.1, `Crit ${stats.meleeCrit}`);
+  assert.ok(Math.abs(stats.spellPower - exp.spellPowerNature) < 1, `SP ${stats.spellPower}`);
+  assert.ok(Math.abs(stats.meleeHit - (exp.meleeHit + 0.7)) < 1e-9);
+  // Rockbiter R5 auf Level 52 mit Elemental Weapons 3/3 laut Tooltip: 426 AP
+  const rb = computeStats({ ...p, imbue: 'rockbiter' }).stats.ap - stats.ap;
+  assert.ok(Math.abs(rb - 426) < 1, `Rockbiter ${rb}`);
 });

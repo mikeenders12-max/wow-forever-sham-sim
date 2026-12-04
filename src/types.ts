@@ -44,6 +44,10 @@ export interface Weapon {
   type: WeaponType;
 }
 
+export type KnownRankKey =
+  | 'earthShock' | 'flameShock' | 'lightningBolt' | 'lightningShield' | 'searingTotem' | 'fireNova'
+  | 'rockbiter' | 'windfuryWeapon' | 'windfuryTotem' | 'flametongue';
+
 export type Imbue = 'none' | 'rockbiter' | 'flametongue' | 'windfury';
 
 export interface Profile {
@@ -56,6 +60,13 @@ export interface Profile {
   /** Summe aller Werte von angelegten Items (ohne Waffenschaden). */
   gear: Partial<Stats>;
   talents: Record<string, number>;
+  /**
+   * Höchster gelernter Rang je Spell (aus dem Export). In Forever gibt es höhere Ränge teils nur
+   * über Tafeln, daher reicht das Level allein nicht. Leer = alle Ränge bis zum Level.
+   */
+  knownRanks?: Partial<Record<KnownRankKey, number>>;
+  /** Zusätzliche Talentpunkte (Forever-Legacy-System) */
+  bonusTalentPoints?: number;
   imbue: Imbue;
   buffs: string[];
   consumables: string[];

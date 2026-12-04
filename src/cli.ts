@@ -37,7 +37,7 @@ if (!file) {
 const profile = JSON.parse(readFileSync(file, 'utf8')) as Profile;
 const kind = opt('gegner', 'mob') as 'mob' | 'elite' | 'boss' | 'raidboss';
 const enc = makeEncounter(kind, profile.level, Number(opt('diff', '0')));
-const iter = Number(opt('iter', '3000'));
+const iter = Number(opt('iter', enc.targetHealth !== undefined ? '20000' : '3000'));
 
 const out: Record<string, unknown> = { profile: profile.name, encounter: enc };
 const fmt = (x: number, d = 1) => x.toFixed(d).replace('.', ',');

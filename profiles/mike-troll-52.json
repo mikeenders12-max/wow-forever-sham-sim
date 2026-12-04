@@ -1,5 +1,5 @@
 {
-  "name": "Mike – Troll Level 52 (Talente teils geschätzt)",
+  "name": "Mike – Troll Level 52 (Export 2026-12-04)",
   "level": 52,
   "race": "troll",
   "baseStats": {
@@ -25,21 +25,41 @@
     "crit": 2,
     "agi": 44,
     "spellPower": 26,
-    "hit": 5.7,
-    "spellHit": 5
+    "hit": 0.7
   },
   "talents": {
-    "thunderingStrikes": 5,
-    "ancestralKnowledge": 2,
-    "mentalDexterity": 3,
-    "mentalQuickness": 3,
-    "improvedLightningShield": 3,
-    "elementalWeapons": 3,
-    "shamanisticFocus": 1,
-    "flurry": 5,
-    "stormstrike": 1,
+    "tidalFocus": 5,
+    "mindfulness": 3,
+    "maelstromWeapon": 1,
     "improvedStormstrike": 2,
-    "toughness": 5
+    "stormstrike": 1,
+    "mentalQuickness": 2,
+    "spiritWeapons": 1,
+    "flurry": 5,
+    "anticipation": 1,
+    "shamanisticFocus": 1,
+    "elementalWeapons": 3,
+    "improvedGhostWolf": 2,
+    "thunderingStrikes": 5,
+    "mentalDexterity": 3,
+    "ancestralKnowledge": 2,
+    "reverberation": 2,
+    "elementalFocus": 1,
+    "elementalDevastation": 3,
+    "convection": 5
+  },
+  "bonusTalentPoints": 5,
+  "knownRanks": {
+    "flametongue": 4,
+    "lightningShield": 6,
+    "rockbiter": 5,
+    "windfuryTotem": 3,
+    "windfuryWeapon": 3,
+    "earthShock": 6,
+    "fireNova": 4,
+    "flameShock": 4,
+    "lightningBolt": 9,
+    "searingTotem": 5
   },
   "imbue": "rockbiter",
   "buffs": [

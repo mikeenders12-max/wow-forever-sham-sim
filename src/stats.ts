@@ -24,7 +24,7 @@ export interface CharStats {
   /** Mana pro Sekunde aus Willenskraft außerhalb der 5-Sekunden-Regel */
   spiritRegen: number;
   weaponBonusDamage: number;
-  windfury: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number };
+  windfury: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
   /** Bester mitgenommener Manatrank (oder undefined) */
   manaPotion?: { min: number; max: number };
   flametonguePerHit: number;
@@ -41,9 +41,11 @@ export function lerpTable(points: [number, number][], x: number): number {
 }
 
 /** Höchster Rang, der auf diesem Level gelernt ist. */
-export function rankAt<T extends { level: number }>(ranks: T[], level: number): T | undefined {
+export function rankAt<T extends { level: number }>(ranks: T[], level: number, maxRank?: number): T | undefined {
   let best: T | undefined;
-  for (const r of ranks) if (r.level <= level) best = r;
+  ranks.forEach((r, i) => {
+    if (r.level <= level && (maxRank === undefined || i < maxRank)) best = r;
+  });
   return best;
 }
 
@@ -66,14 +68,21 @@ export function baseStats(profile: Profile): Pick<Stats, 'str' | 'agi' | 'sta' |
   return out;
 }
 
-export function rockbiterAp(level: number): number {
+export function rockbiterAp(level: number, maxRank?: number): number {
   const ranks = ROCKBITER.ranks;
   let idx = -1;
-  for (let i = 0; i < ranks.length; i++) if (ranks[i].level <= level) idx = i;
+  for (let i = 0; i < ranks.length; i++) if (ranks[i].level <= level && (maxRank === undefined || i < maxRank)) idx = i;
   if (idx < 0) return 0;
   const r = ranks[idx];
-  const capLevel = idx + 1 < ranks.length ? ranks[idx + 1].level - 1 : 60;
-  return r.ap + r.perLevel * (Math.min(level, capLevel) - r.level);
+  return Math.min(r.max, r.ap + r.perLevel * (level - r.level));
+}
+
+/** Flametongue-Feuerschaden pro Treffer (ohne Talent) für ein Waffentempo. */
+export function flametongueDamage(level: number, speed: number, maxRank?: number): number {
+  const r = rankAt(FLAMETONGUE.ranks, level, maxRank);
+  if (!r) return 0;
+  const t = Math.max(0, Math.min(1, (speed - FLAMETONGUE.speedLow) / (FLAMETONGUE.speedHigh - FLAMETONGUE.speedLow)));
+  return (r.min + (r.max - r.min) * t) / FLAMETONGUE.tooltipIncludesEw;
 }
 
 export function activeBuffDefs(profile: Profile): { defs: BuffDef[]; warnings: string[] } {
@@ -95,7 +104,7 @@ export function activeBuffDefs(profile: Profile): { defs: BuffDef[]; warnings: s
 
 export function validateTalents(profile: Profile): string[] {
   const warnings: string[] = [];
-  const available = Math.max(0, profile.level - 9);
+  const available = Math.max(0, profile.level - 9) + (profile.bonusTalentPoints ?? 0);
   const perTree: Record<string, number> = {};
   let total = 0;
   for (const [id, pts] of Object.entries(profile.talents)) {
@@ -119,6 +128,7 @@ export function validateTalents(profile: Profile): string[] {
 export function computeStats(profile: Profile): { stats: CharStats; warnings: string[] } {
   const lvl = profile.level;
   const tal = (id: string) => profile.talents[id] ?? 0;
+  const kr = profile.knownRanks ?? {};
   const { defs, warnings } = activeBuffDefs(profile);
 
   const add: Stats = { ...EMPTY_STATS };
@@ -149,7 +159,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
   const baseAp = 2 * lvl + 2 * str - 20;
   let ap = baseAp + add.ap + int * TE.mentalDexterityPerRank * tal('mentalDexterity');
   if (profile.imbue === 'rockbiter') {
-    ap += rockbiterAp(lvl) * (1 + TE.elementalWeaponsRockbiter[tal('elementalWeapons')]);
+    ap += rockbiterAp(lvl, kr.rockbiter) * (1 + TE.elementalWeaponsRockbiter[tal('elementalWeapons')]);
   }
 
   const meleeCrit = C.baseMeleeCrit + agi / agiPerCrit(lvl) + add.crit + tal('thunderingStrikes');
@@ -158,15 +168,15 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
   const baseMana = Math.round(lerpTable(BASE_MANA.points, lvl));
   const maxMana = baseMana + Math.min(int, 20) + 15 * Math.max(0, int - 20);
 
-  let windfury: CharStats['windfury'] = { source: 'none', ap: 0, chance: 0 };
+  let windfury: CharStats['windfury'] = { source: 'none', ap: 0, chance: 0, extraAttacks: 0 };
   if (profile.imbue === 'windfury') {
-    const r = rankAt(WINDFURY_WEAPON.ranks, lvl);
-    if (r) windfury = { source: 'weapon', ap: r.ap, chance: WINDFURY_WEAPON.procChance };
+    const r = rankAt(WINDFURY_WEAPON.ranks, lvl, kr.windfuryWeapon);
+    if (r) windfury = { source: 'weapon', ap: r.ap * (1 + TE.elementalWeaponsWindfury[tal('elementalWeapons')]), chance: WINDFURY_WEAPON.procChance, extraAttacks: WINDFURY_WEAPON.extraAttacks };
     else warnings.push(`Windfury Weapon erst ab Level ${WINDFURY_WEAPON.ranks[0].level}`);
     if (wfTotem) warnings.push('Windfury Totem wirkt nicht zusammen mit Windfury Weapon (Forever)');
   } else if (wfTotem) {
-    const r = rankAt(WINDFURY_TOTEM.ranks, lvl);
-    if (r) windfury = { source: 'totem', ap: r.ap, chance: WINDFURY_TOTEM.procChance };
+    const r = rankAt(WINDFURY_TOTEM.ranks, lvl, kr.windfuryTotem);
+    if (r) windfury = { source: 'totem', ap: r.ap, chance: WINDFURY_TOTEM.procChance, extraAttacks: 1 };
   }
   if (wfTotem && profile.buffs.some((id) => id.startsWith('graceOfAir'))) {
     warnings.push('Windfury Totem und Grace of Air können nicht gleichzeitig aktiv sein (Forever)');
@@ -174,11 +184,11 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
 
   let flametonguePerHit = 0;
   if (profile.imbue === 'flametongue') {
-    const r = rankAt(FLAMETONGUE.ranks, lvl);
-    if (r) flametonguePerHit = r.perSpeed * profile.weapon.speed * (1 + TE.elementalWeaponsFlametongue[tal('elementalWeapons')]);
+    const ft = flametongueDamage(lvl, profile.weapon.speed, kr.flametongue);
+    if (ft > 0) flametonguePerHit = ft * (1 + TE.elementalWeaponsFlametongue[tal('elementalWeapons')]);
     else warnings.push(`Flametongue Weapon erst ab Level ${FLAMETONGUE.ranks[0].level}`);
   }
-  if (profile.imbue === 'rockbiter' && rockbiterAp(lvl) === 0) warnings.push('Rockbiter nicht verfügbar');
+  if (profile.imbue === 'rockbiter' && rockbiterAp(lvl, kr.rockbiter) === 0) warnings.push('Rockbiter nicht verfügbar');
 
   warnings.push(...validateTalents(profile));
 
@@ -187,8 +197,8 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
     stats: {
       level: lvl, str, agi, sta, int, spi,
       ap, baseAp,
-      meleeCrit, meleeHit: add.hit, expertise: add.expertise,
-      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'), spellCrit, spellHit: add.spellHit,
+      meleeCrit, meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
+      spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'), spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: (spi / 5 + 17) / 2,
       weaponBonusDamage, windfury, flametonguePerHit, manaPotion,

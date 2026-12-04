@@ -3,7 +3,7 @@
  * Exportiere am besten ohne Buffs, Elixiere und Imbue, dann ist „Gear = Gesamt − Grundwert“ exakt.
  */
 import { TALENTS } from './data/shaman.ts';
-import type { Profile, Race, Stats, Weapon, WeaponType } from './types.ts';
+import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponType } from './types.ts';
 
 interface ExportStat { base?: number; total?: number; pos?: number; neg?: number }
 interface ExportTalent { name?: string; rank?: number }
@@ -112,10 +112,6 @@ export function importExport(json: string): ImportResult {
       gear[k] = (gear[k] ?? 0) + v;
     }
   }
-  // Hit aus Talenten: GetHitModifier enthält im Forever-Client offenbar keine Item-Werte
-  if (d.meleeHit) gear.hit = (gear.hit ?? 0) + d.meleeHit;
-  if (d.spellHit) gear.spellHit = (gear.spellHit ?? 0) + d.spellHit;
-  if (d.meleeHit) warnings.push(`${d.meleeHit} % Hit aus Talenten übernommen (Quelle-Talent unbekannt)`);
 
   const talents: Record<string, number> = {};
   const byName = new Map(Object.entries(TALENTS).map(([id, t]) => [norm(t.name), id]));
@@ -130,6 +126,35 @@ export function importExport(json: string): ImportResult {
     }
   }
 
+  // GetHitModifier enthält im Forever-Client nur Talent-Hit (Tidal Focus), keine Item-Werte.
+  // Ohne Talentliste übernehmen wir ihn direkt, sonst rechnet die Sim ihn über Tidal Focus.
+  if (talentTabs.length === 0 && d.meleeHit) {
+    gear.hit = (gear.hit ?? 0) + d.meleeHit;
+    gear.spellHit = (gear.spellHit ?? 0) + (d.spellHit ?? 0);
+    warnings.push(`${d.meleeHit} % Hit aus Talenten übernommen (Talentliste fehlt)`);
+  }
+  const spent = Object.values(talents).reduce((a, b) => a + b, 0);
+  const bonusTalentPoints = Math.max(0, spent - Math.max(0, (d.level ?? 60) - 9));
+
+  // Höchster gelernter Rang je Spell
+  const RANK_NAMES: Record<string, KnownRankKey> = {
+    'Earth Shock': 'earthShock', 'Flame Shock': 'flameShock', 'Lightning Bolt': 'lightningBolt',
+    'Lightning Shield': 'lightningShield', 'Searing Totem': 'searingTotem', 'Fire Nova': 'fireNova',
+    'Rockbiter Weapon': 'rockbiter', 'Windfury Weapon': 'windfuryWeapon', 'Windfury Totem': 'windfuryTotem',
+    'Flametongue Weapon': 'flametongue',
+  };
+  const knownRanks: Partial<Record<KnownRankKey, number>> = {};
+  for (const sp of Array.isArray(d.spells) ? d.spells : []) {
+    const key = RANK_NAMES[sp.name];
+    if (!key) continue;
+    const n = Number(sp.rank?.match(/(\d+)/)?.[1] ?? 1);
+    knownRanks[key] = Math.max(knownRanks[key] ?? 0, n);
+  }
+  // Spellbuch vorhanden, Spell fehlt = nicht gelernt
+  if (Array.isArray(d.spells) && d.spells.length > 0) {
+    for (const key of Object.values(RANK_NAMES)) knownRanks[key] ??= 0;
+  }
+
   const weapon = parseWeaponTooltip(d.gear?.mainHand?.tooltip);
   if (!weapon) warnings.push('Waffe konnte nicht aus dem Tooltip gelesen werden, bitte im Profil eintragen');
 
@@ -142,6 +167,8 @@ export function importExport(json: string): ImportResult {
       weapon: weapon ?? { min: 50, max: 80, speed: 3.5, twoHand: true, type: 'mace' },
       gear,
       talents,
+      ...(bonusTalentPoints > 0 ? { bonusTalentPoints } : {}),
+      ...(Object.keys(knownRanks).length > 0 ? { knownRanks } : {}),
       imbue: 'rockbiter',
       buffs: [],
       consumables: [],

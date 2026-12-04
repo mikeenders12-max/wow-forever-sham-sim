@@ -43,16 +43,17 @@ export interface FightResult {
 export function availableAbilities(profile: Profile, enc?: Encounter): AbilityId[] {
   const lvl = profile.level;
   const tal = (id: string) => profile.talents[id] ?? 0;
+  const KR = profile.knownRanks ?? {};
   const out: AbilityId[] = [];
   if (tal('rageOfTheFarseer') > 0) out.push('rageOfTheFarseer');
   if (profile.race === 'orc') out.push('bloodFury');
   if (profile.race === 'troll') out.push('berserking');
   if (tal('stormstrike') > 0) out.push('stormstrike', 'earthShockSS');
-  if (rankAt(SPELLS.earthShock.ranks, lvl)) out.push('earthShock');
-  if (rankAt(SPELLS.flameShock.ranks, lvl)) out.push('flameShock');
-  if (rankAt(SPELLS.lightningShield.ranks, lvl) && (!enc || enc.targetAttacksYou)) out.push('lightningShield');
-  if (rankAt(SPELLS.searingTotem.ranks, lvl)) out.push('searingTotem');
-  if (rankAt(SPELLS.fireNova.ranks, lvl) && rankAt(SPELLS.searingTotem.ranks, lvl)) out.push('fireNova');
+  if (rankAt(SPELLS.earthShock.ranks, lvl, KR.earthShock)) out.push('earthShock');
+  if (rankAt(SPELLS.flameShock.ranks, lvl, KR.flameShock)) out.push('flameShock');
+  if (rankAt(SPELLS.lightningShield.ranks, lvl, KR.lightningShield) && (!enc || enc.targetAttacksYou)) out.push('lightningShield');
+  if (rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)) out.push('searingTotem');
+  if (rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova) && rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)) out.push('fireNova');
   return out;
 }
 
@@ -77,6 +78,9 @@ class Fight {
   lsCharges = 0;
   ssBuffUntil = -1;
   edUntil = -1;
+  issUntil = -1;
+  clearcast = false;
+  lsReadyAt = 0;
   rofUntil = -1;
   bloodFuryUntil = -1;
   berserkUntil = -1;
@@ -176,6 +180,12 @@ class Fight {
     if (dt <= 0) return;
     let rate = this.s.mp5 / 5;
     if (this.t - this.lastSpend >= 5) rate += this.s.spiritRegen;
+    else {
+      // Mindfulness und Improved Stormstrike: Teil der Regeneration läuft beim Zaubern weiter
+      let pct = TE.mindfulnessPerRank * this.tal('mindfulness');
+      if (this.t < this.issUntil) pct += TE.improvedStormstrikeRegen;
+      rate += this.s.spiritRegen * Math.min(1, pct);
+    }
     this.mana = Math.min(this.s.maxMana, this.mana + rate * dt);
   }
 
@@ -199,7 +209,7 @@ class Fight {
     if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0, false);
     const wf = this.s.windfury;
     if (canProcWf && wf.source !== 'none' && this.rng.chance(wf.chance)) {
-      for (let i = 0; i < 1; i++) this.weaponHit('Windfury', false, wf.ap, false);
+      for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit('Windfury', false, wf.ap, false);
       // Extra-Angriffe setzen den Schwungtimer zurück (Classic-Verhalten)
       this.nextSwing = this.t + this.swingInterval();
     }
@@ -235,8 +245,25 @@ class Fight {
     return true;
   }
 
-  shockCost(base: number): number {
-    return base * (1 - (this.tal('shamanisticFocus') > 0 ? TE.shamanisticFocusManaReduction : 0));
+  /** Kosten von Shocks (convection=true) bzw. Lightning Shield (convection=false) nach Talenten. */
+  shockCost(base: number, convection = true): number {
+    let c = base * (1 - (this.tal('shamanisticFocus') > 0 ? TE.shamanisticFocusManaReduction : 0));
+    if (convection) c *= 1 - TE.convectionPerRank * this.tal('convection');
+    return c;
+  }
+
+  /** Clearcasting (Elemental Focus) macht den nächsten Schadenszauber kostenlos. */
+  ccCost(cost: number): number {
+    return this.clearcast ? 0 : cost;
+  }
+
+  /** Nach einem Schadenszauber: Clearcasting verbrauchen bzw. neu auslösen. */
+  afterDamageSpell() {
+    this.clearcast = this.tal('elementalFocus') > 0 && this.rng.chance(TE.elementalFocusChance);
+  }
+
+  shockCd(): number {
+    return C.shockCooldown - TE.reverberationPerRank * this.tal('reverberation');
   }
 
   // ------------------------------------------------------------ Rotation
@@ -244,6 +271,7 @@ class Fight {
     const t = this.t;
     const ready = (k: string) => (this.cd[k] ?? 0) <= t;
     const lvl = this.p.level;
+    const KR = this.p.knownRanks ?? {};
     switch (id) {
       case 'rageOfTheFarseer': {
         if (!ready(id)) return false;
@@ -268,6 +296,7 @@ class Fight {
         if (!this.spend(this.s.baseMana * SPELLS.stormstrike.manaPctOfBase)) return false;
         const res = this.weaponHit('Stormstrike', false, 0, true);
         if (res !== 'miss' && res !== 'dodge' && res !== 'parry') this.ssBuffUntil = t + SPELLS.stormstrike.buffDuration;
+        if (this.rng.chance(this.tal('improvedStormstrike') / 2)) this.issUntil = t + TE.improvedStormstrikeDuration;
         this.cd[id] = t + SPELLS.stormstrike.cooldown;
         this.gcdUntil = t + C.gcd;
         return true;
@@ -276,37 +305,39 @@ class Fight {
       case 'earthShock': {
         if (id === 'earthShockSS' && this.ssBuffUntil <= t) return false;
         if (this.gcdUntil > t || !ready('shock')) return false;
-        const r = rankAt(SPELLS.earthShock.ranks, lvl)!;
-        if (!this.spend(this.shockCost(r.mana))) return false;
+        const r = rankAt(SPELLS.earthShock.ranks, lvl, KR.earthShock)!;
+        if (!this.spend(this.ccCost(this.shockCost(r.mana)))) return false;
         let mult = 1 + TE.concussionPerRank * this.tal('concussion');
         if (this.ssBuffUntil > t) {
           mult *= 1 + SPELLS.stormstrike.buffBonus;
           this.ssBuffUntil = -1;
         }
         this.spellDamage('Earth Shock', r.min, r.max, SPELLS.earthShock.coeff, true, mult);
-        this.cd.shock = t + C.shockCooldown;
+        this.afterDamageSpell();
+        this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
         return true;
       }
       case 'flameShock': {
         if (this.gcdUntil > t || !ready('shock') || this.dot.until > t) return false;
         if (this.remainingEstimate() < 6) return false;
-        const r = rankAt(SPELLS.flameShock.ranks, lvl)!;
-        if (!this.spend(this.shockCost(r.mana))) return false;
+        const r = rankAt(SPELLS.flameShock.ranks, lvl, KR.flameShock)!;
+        if (!this.spend(this.ccCost(this.shockCost(r.mana)))) return false;
+        this.afterDamageSpell();
         const mult = 1 + TE.concussionPerRank * this.tal('concussion');
         if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult)) {
           const fs = SPELLS.flameShock;
           const interval = fs.dotDuration / fs.dotTicks;
           this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spellPower) / fs.dotTicks) * mult };
         }
-        this.cd.shock = t + C.shockCooldown;
+        this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
         return true;
       }
       case 'lightningShield': {
         if (this.gcdUntil > t || this.lsCharges > 0) return false;
-        const r = rankAt(SPELLS.lightningShield.ranks, lvl)!;
-        if (!this.spend(this.shockCost(r.mana))) return false;
+        const r = rankAt(SPELLS.lightningShield.ranks, lvl, KR.lightningShield)!;
+        if (!this.spend(this.shockCost(r.mana, false))) return false;
         this.lsCharges = SPELLS.lightningShield.charges;
         this.gcdUntil = t + C.gcd;
         return true;
@@ -314,7 +345,7 @@ class Fight {
       case 'searingTotem': {
         if (this.gcdUntil > t || this.totem.until > t) return false;
         if (this.remainingEstimate() < 8) return false;
-        const r = rankAt(SPELLS.searingTotem.ranks, lvl)!;
+        const r = rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)!;
         if (!this.spend(r.mana)) return false;
         this.totem = { until: t + r.duration, nextTick: t + 0.5, min: r.min, max: r.max };
         this.gcdUntil = t + C.totemGcd;
@@ -322,8 +353,9 @@ class Fight {
       }
       case 'fireNova': {
         if (this.gcdUntil > t || !ready(id) || this.totem.until <= t) return false;
-        const r = rankAt(SPELLS.fireNova.ranks, lvl)!;
-        if (!this.spend(r.mana)) return false;
+        const r = rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova)!;
+        if (!this.spend(this.ccCost(r.mana))) return false;
+        this.afterDamageSpell();
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
         this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult);
         this.cd[id] = t + SPELLS.fireNova.cooldown;
@@ -366,9 +398,9 @@ class Fight {
   }
 
   pull() {
-    const r = rankAt(SPELLS.lightningBolt.ranks, this.p.level);
+    const r = rankAt(SPELLS.lightningBolt.ranks, this.p.level, this.p.knownRanks?.lightningBolt);
     if (!r) return;
-    if (!this.spend(r.mana)) return;
+    if (!this.spend(r.mana * (1 - TE.convectionPerRank * this.tal('convection')))) return;
     this.t = r.cast;
     this.spellDamage('Lightning Bolt (Pull)', r.min, r.max, r.cast / 3.5, true, 1 + TE.concussionPerRank * this.tal('concussion'));
     this.nextSwing = this.t;
@@ -396,9 +428,10 @@ class Fight {
       if (!this.alive()) break;
       if (this.enc.targetAttacksYou && this.t >= this.mobNextSwing) {
         this.mobNextSwing = this.t + this.enc.targetSwingSpeed;
-        if (this.lsCharges > 0 && this.rng.chance(this.enc.targetHitChance)) {
+        if (this.lsCharges > 0 && this.t >= this.lsReadyAt && this.rng.chance(this.enc.targetHitChance)) {
           this.lsCharges--;
-          const r = rankAt(SPELLS.lightningShield.ranks, this.p.level)!;
+          this.lsReadyAt = this.t + SPELLS.lightningShield.internalCooldown;
+          const r = rankAt(SPELLS.lightningShield.ranks, this.p.level, this.p.knownRanks?.lightningShield)!;
           const mult = 1 + TE.improvedLightningShieldPerRank * this.tal('improvedLightningShield');
           this.spellDamage('Lightning Shield', r.dmg, r.dmg, SPELLS.lightningShield.coeff, false, mult);
         }

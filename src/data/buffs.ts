@@ -20,12 +20,12 @@ export interface BuffDef {
 
 export const BUFFS: Record<string, BuffDef> = {
   // Eigene Totems (Schamane in der Gruppe oder man selbst)
-  strengthOfEarth1: { name: 'Strength of Earth Totem R1', minLevel: 10, stats: { str: 10 }, meta: { status: 'classic' } },
-  strengthOfEarth2: { name: 'Strength of Earth Totem R2', minLevel: 24, stats: { str: 20 }, meta: { status: 'classic' } },
-  strengthOfEarth3: { name: 'Strength of Earth Totem R3', minLevel: 38, stats: { str: 36 }, meta: { status: 'classic' } },
+  strengthOfEarth1: { name: 'Strength of Earth Totem R1', minLevel: 10, stats: { str: 7 }, meta: { status: 'bestätigt', quelle: 'Tooltip-Export' } },
+  strengthOfEarth2: { name: 'Strength of Earth Totem R2', minLevel: 24, stats: { str: 14 }, meta: { status: 'bestätigt', quelle: 'Tooltip-Export' } },
+  strengthOfEarth3: { name: 'Strength of Earth Totem R3', minLevel: 38, stats: { str: 25 }, meta: { status: 'bestätigt', quelle: 'Tooltip-Export' } },
   strengthOfEarth4: { name: 'Strength of Earth Totem R4', minLevel: 52, stats: { str: 61 }, meta: { status: 'classic' } },
   strengthOfEarth5: { name: 'Strength of Earth Totem R5', minLevel: 60, stats: { str: 77 }, meta: { status: 'classic' } },
-  graceOfAir1: { name: 'Grace of Air Totem R1', minLevel: 42, stats: { agi: 43 }, meta: { status: 'classic' } },
+  graceOfAir1: { name: 'Grace of Air Totem R1', minLevel: 42, stats: { agi: 49 }, meta: { status: 'bestätigt', quelle: 'Tooltip-Export' } },
   graceOfAir3: { name: 'Grace of Air Totem R3', minLevel: 60, stats: { agi: 77 }, meta: { status: 'classic' } },
   manaSpring1: { name: 'Mana Spring Totem R1', minLevel: 26, stats: { mp5: 10 }, meta: { status: 'classic' } },
   manaSpring2: { name: 'Mana Spring Totem R2', minLevel: 36, stats: { mp5: 15 }, meta: { status: 'classic' } },
@@ -80,11 +80,11 @@ export const CONSUMABLES: Record<string, BuffDef> = {
 
 /** Windfury Totem als Gruppenbuff (Forever). Werte aus Classic-Totem-Rängen. */
 export const WINDFURY_TOTEM = {
-  meta: { status: 'classic' } as Meta,
+  meta: { status: 'bestätigt', quelle: 'Tooltip-Export: 20 %, 1 Extra-Angriff, R1 95 / R2 179 / R3 246 AP; Lernlevel Classic' } as Meta,
   procChance: 0.20,
   ranks: [
-    { level: 32, ap: 122 },
-    { level: 42, ap: 229 },
-    { level: 52, ap: 315 },
+    { level: 32, ap: 95 },
+    { level: 42, ap: 179 },
+    { level: 52, ap: 246 },
   ],
 };
