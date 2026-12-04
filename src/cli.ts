@@ -29,6 +29,70 @@ if (importFile) {
   process.exit(0);
 }
 
+const upgradeFile = opt('upgrades', '');
+if (upgradeFile) {
+  // Gear-Upgrades aus Dungeon-Loot: node src/cli.ts --upgrades export.txt [--gewichte questen|boss]
+  //   [--profil p.json --gegner boss] [--level N] [--vorlauf N] [--top N] [--mit-raids] [--ohne-classic] [--json]
+  const { LOOT } = await import('./data/loot.ts');
+  const up = await import('./upgrades.ts');
+  const text = readFileSync(upgradeFile, 'utf8');
+  const exp = JSON.parse(text) as { level?: number; race?: string };
+  const horde = ['Orc', 'Troll', 'Tauren', 'Undead', 'Scourge'].includes(exp.race ?? '');
+  const alliance = ['Dwarf', 'Human', 'NightElf', 'Gnome'].includes(exp.race ?? '');
+  let weights = opt('gewichte', 'questen') === 'boss' ? up.WEIGHTS_MIKE_52_BOSS : up.WEIGHTS_MIKE_52_QUESTEN;
+  let weightLabel = `Vorgabe „${opt('gewichte', 'questen')}“ (Troll Level 52)`;
+  const profFile = opt('profil', '');
+  if (profFile) {
+    // Weights frisch aus der Sim (dauert etwa eine Minute)
+    const p = JSON.parse(readFileSync(profFile, 'utf8')) as Profile;
+    const g = opt('gegner', 'questen') as EncounterPreset;
+    const e = makeEncounter(g, p.level, Number(opt('diff', '0')));
+    weights = up.weightsFromSim(statWeights(p, e, Number(opt('iter', '2000'))).weights);
+    weightLabel = `aus der Sim (${profFile}, Gegner ${g})`;
+  }
+  const level = Number(opt('level', String(exp.level ?? 60)));
+  const equipped = up.gearFromExport(exp as never);
+  const upOpts = {
+    level,
+    lookahead: Number(opt('vorlauf', '0')),
+    perSlot: Number(opt('top', '3')),
+    includeRaids: flag('mit-raids'),
+    includeClassic: !flag('ohne-classic'),
+    ...(horde ? { faction: 'horde' as const } : alliance ? { faction: 'alliance' as const } : {}),
+  };
+  const res = up.suggestUpgrades(equipped, weights, upOpts);
+  // Waffen zusätzlich per Sim (Tempo, Stormstrike, Windfury), mit --profil oder dem importierten Export
+  if (!flag('ohne-waffen-sim')) {
+    const p = profFile ? (JSON.parse(readFileSync(profFile, 'utf8')) as Profile) : importExport(text).profile;
+    const g = (opt('gegner', opt('gewichte', 'questen') === 'boss' ? 'boss' : 'questen')) as EncounterPreset;
+    const ws = up.simWeaponUpgrades(equipped, weights, upOpts, p, makeEncounter(g, p.level, Number(opt('diff', g === 'boss' ? '3' : '0'))));
+    const i = res.findIndex((s) => s.slot === ws?.slot.slot);
+    if (ws && i >= 0) res[i] = { ...ws.slot, current: res[i].current };
+  }
+  if (flag('json')) {
+    console.log(JSON.stringify({ meta: LOOT.meta, weights, level, slots: res }, null, 2));
+    process.exit(0);
+  }
+  const f = (x: number) => x.toFixed(1).replace('.', ',');
+  const TAG: Record<string, string> = { forever: '', 'forever-neu': ' [Forever neu]', classic: ' [nur Classic-Daten]', 'forever-unbestätigt': ' [unbestätigt]' };
+  console.log(`\nGear-Upgrades aus Dungeon-Loot, Level ${level}${Number(opt('vorlauf', '0')) ? ` (+${opt('vorlauf', '0')} Vorlauf)` : ''}`);
+  console.log(`Weights: ${weightLabel}. Werte in AP-Äquivalent.`);
+  console.log(`Daten: ${LOOT.meta.quelle}, Stand ${LOOT.meta.datenstand}\n`);
+  for (const s of res) {
+    const cur = s.current.map((c) => `${c.name} (${f(c.score)})`).join(' / ');
+    console.log(`${s.slot}: ${cur}`);
+    if (s.upgrades.length === 0) console.log('   – kein Dungeon-Upgrade');
+    for (const u of s.upgrades) {
+      const w = u.where.slice(0, 2).map((x) => `${x.instance}${x.minLevel > level ? ` (ab ${x.minLevel})` : ''}${x.wing ? ` (${x.wing})` : ''}: ${x.from}${x.chance ? ` ${f(x.chance)} %` : ''}`).join('; ');
+      const SUB: Record<string, string> = { cloth: 'Stoff', leather: 'Leder', mail: 'Kette', axe: 'Axt', mace: 'Streitkolben', staff: 'Stab', dagger: 'Dolch', fist: 'Faust' };
+      const info = [u.sub ? SUB[u.sub] ?? u.sub : '', u.reqLevel ? `Lvl ${u.reqLevel}` : '', u.weapon ? `${f(u.weapon.dps)} DPS` : ''].filter(Boolean).join(', ');
+      console.log(`   +${f(u.gain).padStart(5)}  ${u.name}${info ? ` (${info})` : ''}${TAG[u.source]}  –  ${w}`);
+      for (const n of u.notes.slice(0, 3)) console.log(`            · ${n}`);
+    }
+  }
+  process.exit(0);
+}
+
 const file = args.find((a) => !a.startsWith('--') && a.endsWith('.json'));
 if (!file) {
   console.error('Aufruf: node src/cli.ts profiles/<profil>.json [--gegner mob|questen|elite|boss|raidboss] [--diff N] [--iter N] [--weights] [--optimize] [--json]');
