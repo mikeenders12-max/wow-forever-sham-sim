@@ -14,7 +14,8 @@ import type { RotationCandidate } from '../optimize.ts';
 import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, type SimSummary } from '../sim.ts';
 import type { Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
 import type { WeightResult } from '../weights.ts';
-import { runJob, type Job } from './jobs.ts';
+import { runJob, type Job, type UpgradeResult } from './jobs.ts';
+import type { ItemWeights, UpgradeSuggestion } from '../upgrades.ts';
 
 /** Genauigkeit „Maximal“: rechnen bis zum Ziel-Fehler */
 const MAX_ACC = 10;
@@ -101,6 +102,7 @@ interface State {
   accuracy: number;
   importWarnings: string[];
   tab: string;
+  up: { lookahead: number; minQuality: number; includeRaids: boolean; includeClassic: boolean };
 }
 
 const PRESETS: Record<EncounterPreset, string> = {
@@ -134,6 +136,7 @@ function fromExport(json: string, keep?: State): State {
     accuracy: keep?.accuracy ?? MAX_ACC,
     importWarnings: r.warnings,
     tab: keep?.tab ?? 'kampf',
+    up: keep?.up ?? { lookahead: 0, minQuality: 2, includeRaids: false, includeClassic: true },
   };
 }
 
@@ -172,6 +175,7 @@ let lastSum: SimSummary | undefined;
 let weights: { baseDps: number; weights: WeightResult[]; iterations: number } | undefined;
 let rotations: RotationCandidate[] | undefined;
 let gearRes: GearOptResult | undefined;
+let upRes: UpgradeResult | undefined;
 let busy: Record<string, string> = {};
 let simTimer = 0;
 
@@ -206,14 +210,14 @@ function showError(e: unknown) {
 async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
   busy[kind] = 'läuft …';
   renderResults();
-  if (kind === 'gear') renderControls();
+  if (kind === 'gear' || kind === 'up') renderControls();
   try {
     const r = await heavyRunner.run<T>(job, (n) => { busy[kind] = n; const el = document.getElementById(`busy-${kind}`); if (el) el.textContent = n; });
     done(r);
   } catch (e) { showError(e); }
   delete busy[kind];
   renderResults();
-  if (kind === 'gear') renderControls();
+  if (kind === 'gear' || kind === 'up') renderControls();
 }
 
 // ------------------------------------------------------------------ Darstellung: Kopf und Ergebnisse
@@ -457,6 +461,41 @@ function tabBuffs(): string {
   }).join('') + '<p class="hint">Gruppen- und Raidbuffs haben das Lernlevel des Zaubernden. Werte sind Classic-Werte, solange Forever-Tooltips fehlen.</p>';
 }
 
+const UP_SLOT: Record<string, string> = {
+  head: 'Kopf', neck: 'Hals', shoulder: 'Schultern', back: 'Rücken', chest: 'Brust', wrist: 'Handgelenke', hands: 'Hände',
+  waist: 'Taille', legs: 'Beine', feet: 'Füße', finger: 'Ringe', trinket: 'Schmuck', twoHand: 'Zweihandwaffe',
+  mainHand: 'Waffe', offHand: 'Schildhand', relic: 'Totem',
+};
+
+function upItem(u: UpgradeSuggestion, dpsPerAp: number): string {
+  const where = u.where.slice(0, 3).map((w) => `${esc(w.instance)} · ${esc(w.from)}${w.chance ? ` (${fmt(w.chance, w.chance < 1 ? 1 : 0)} %)` : ''}${w.minLevel > state.profile.level ? ` · ab Level ${w.minLevel}` : ''}`).join('<br>');
+  const dps = dpsPerAp > 0 ? ` ≈ +${fmt(u.gain * dpsPerAp, 1)} DPS` : '';
+  const owned = [...state.bagItems, ...Object.values(state.equipped)].find((x) => x && x.name === u.name);
+  return `<div class="up"><p><b class="q${u.quality}">${esc(u.name)}</b>${owned ? ` <span class="own">hast du schon (${owned.where === 'bank' ? 'Bank' : 'Tasche'})</span>` : ''} <span class="gain">+${fmt(u.gain, 0)} AP${dps}</span></p>
+    <p class="src">${where}</p>
+    <p class="hint">${esc(statLine(u.stats))}${u.weapon ? ` · ${u.weapon.min}-${u.weapon.max} / ${fmt(u.weapon.speed, 2)}` : ''}${u.reqLevel ? ` · benötigt Level ${u.reqLevel}` : ''}${u.notes.length ? `<br>${u.notes.map(esc).join('<br>')}` : ''}</p></div>`;
+}
+
+function tabDungeon(): string {
+  const u = state.up;
+  const r = upRes;
+  const res = busy.up
+    ? `<p class="busy" id="busy-up">${esc(busy.up)}</p>`
+    : r ? (r.slots.filter((x) => x.upgrades.length).map((x) => `<h4>${UP_SLOT[x.slot] ?? x.slot} <small class="hint">jetzt: ${x.current.map((c) => esc(c.name)).join(', ')}</small></h4>${x.upgrades.map((it) => upItem(it, r.dpsPerAp)).join('')}`).join('')
+      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil Tempo in den Weights nicht steckt. Procs und Benutzen-Effekte zählen nicht.</p>`
+    : '';
+  return `
+    <p class="hint">Sucht in allen Dungeons (Bosse, Trash, Quests) Items, die besser sind als dein angelegtes Gear. Bewertet wird für das Szenario im Reiter „Kampf“.</p>
+    <div class="row">
+      ${num('up-ahead', 'Level-Vorlauf', u.lookahead, 'min="0" max="15"', 'Level')}
+      ${sel('up-quality', 'Mindest-Qualität', [['2', 'Grün und besser'], ['3', 'Blau und besser'], ['4', 'Nur Episch']], String(u.minQuality))}
+    </div>
+    ${chk('up-raids', 'Raids einbeziehen', u.includeRaids)}
+    ${chk('up-classic', 'Items, die nur aus Classic bekannt sind', u.includeClassic)}
+    <div class="opt"><button id="up-go" ${busy.up ? 'disabled' : ''}>Upgrades suchen</button></div>
+    ${res}`;
+}
+
 function tabImport(): string {
   return `
     <p>Im Spiel <code>/enhexport</code> eingeben, im Fenster Strg+A und Strg+C, dann hier einfügen. Addon 0.4 exportiert auch Taschen und Bank (Bank einmal öffnen).</p>
@@ -470,7 +509,7 @@ function tabImport(): string {
 
 const TABS: [string, string, () => string][] = [
   ['kampf', 'Kampf', tabKampf], ['char', 'Charakter', tabChar], ['talente', 'Talente', tabTalente],
-  ['gear', 'Gear', tabGear], ['buffs', 'Buffs', tabBuffs], ['import', 'Import', tabImport],
+  ['gear', 'Gear', tabGear], ['dungeon', 'Dungeons', tabDungeon], ['buffs', 'Buffs', tabBuffs], ['import', 'Import', tabImport],
 ];
 
 function renderControls() {
@@ -487,6 +526,7 @@ function changed(opts: { controls?: boolean } = {}) {
   weights = undefined;
   rotations = undefined;
   gearRes = undefined;
+  upRes = undefined;
   renderResults();
   scheduleSim();
 }
@@ -534,6 +574,10 @@ function onInput(e: Event) {
     if (slot === 'mainHand' && it?.kind === 'twoHand') delete state.equipped.offHand;
     return changed({ controls: true });
   }
+  if (id === 'up-ahead') { state.up.lookahead = Math.max(0, Math.round(numVal(el) ?? 0)); upRes = undefined; save(); return; }
+  if (id === 'up-quality') { state.up.minQuality = Number(el.value); upRes = undefined; save(); return; }
+  if (id === 'up-raids') { state.up.includeRaids = el.checked; upRes = undefined; save(); return; }
+  if (id === 'up-classic') { state.up.includeClassic = el.checked; upRes = undefined; save(); return; }
   if (id.startsWith('x-')) { state.extra[id.slice(2) as keyof Stats] = numVal(el) ?? 0; return changed(); }
   if (el.dataset.buff) {
     const list = el.dataset.where === 'buffs' ? p.buffs : p.consumables;
@@ -573,6 +617,17 @@ function onClick(e: Event) {
     case 'gear-opt': {
       // Profil ohne Gear: der Optimierer setzt die Items selbst ein
       return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra, max: isMax() }, (r) => { gearRes = r; });
+    }
+    case 'up-go': {
+      const iw: ItemWeights | undefined = weights ? Object.fromEntries(weights.weights.map((w) => [w.stat, Math.max(0, w.perAp)])) : undefined;
+      const dpsPerAp = weights?.weights.find((w) => w.stat === 'ap')?.dpsPerPoint;
+      const race = state.profile.race;
+      const faction = race === 'dwarf' ? 'alliance' as const : race === 'skyborne' ? undefined : 'horde' as const;
+      return void heavy<UpgradeResult>('up', {
+        type: 'upgrades', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)), max: isMax(),
+        equipped: state.equipped, weights: iw, dpsPerAp,
+        opts: { level: state.profile.level, lookahead: state.up.lookahead, minQuality: state.up.minQuality, includeRaids: state.up.includeRaids, includeClassic: state.up.includeClassic, ...(faction ? { faction } : {}), perSlot: 3 },
+      }, (r) => { upRes = r; });
     }
     case 'gear-apply':
       if (gearRes) { state.equipped = gearRes.equipped; gearRes = undefined; changed({ controls: true }); }
@@ -615,6 +670,7 @@ function start() {
   state.extra ??= {};
   state.bagItems ??= [];
   state.tab ??= 'kampf';
+  state.up ??= { lookahead: 0, minQuality: 2, includeRaids: false, includeClassic: true };
   if (!(state as { accV?: number }).accV) { state.accuracy = MAX_ACC; (state as { accV?: number }).accV = 2; save(); }
   for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;
   renderControls();

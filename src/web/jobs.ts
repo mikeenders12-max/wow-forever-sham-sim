@@ -7,6 +7,7 @@ import { optimizeGear, type Equipped, type GearItem } from '../gear.ts';
 import { optimizeRotation } from '../optimize.ts';
 import { simulate } from '../sim.ts';
 import type { Encounter, Profile, Stats } from '../types.ts';
+import { gearFromExport, simWeaponUpgrades, suggestUpgrades, weightsFromSim, type ItemWeights, type SlotUpgrades, type UpgradeOptions } from '../upgrades.ts';
 import { statWeights } from '../weights.ts';
 
 /** Ziel: DPS auf ±0,05 % genau (95 %) */
@@ -21,7 +22,15 @@ export type Job =
   | ({ type: 'sim' } & Base)
   | ({ type: 'weights' } & Base)
   | ({ type: 'rotation' } & Base)
-  | ({ type: 'gear'; equipped: Equipped; pool: GearItem[]; extra: Partial<Stats> } & Base);
+  | ({ type: 'gear'; equipped: Equipped; pool: GearItem[]; extra: Partial<Stats> } & Base)
+  | ({ type: 'upgrades'; equipped: Equipped; weights?: ItemWeights; dpsPerAp?: number; opts: UpgradeOptions } & Base);
+
+export interface UpgradeResult {
+  slots: SlotUpgrades[];
+  /** DPS je 1 AP im gewählten Szenario, zum Umrechnen der Gewinne */
+  dpsPerAp: number;
+  weightsFrom: 'vorhanden' | 'neu berechnet';
+}
 
 const pct = (x: number) => `±${(x * 100).toFixed(3).replace('.', ',')} %`;
 const n0 = (x: number) => x.toLocaleString('de-DE');
@@ -54,5 +63,29 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
         extra: job.extra,
         onProgress: (n, note) => progress(`${n} Kombinationen geprüft${note ? `, ${note}` : ''}`),
       });
+    case 'upgrades': {
+      let w = job.weights;
+      let dpsPerAp = job.dpsPerAp ?? 0;
+      if (!w) {
+        progress('Stat Weights für dieses Szenario rechnen …');
+        const r = statWeights(job.profile, job.enc, job.iter, 1, { onProgress: (n) => { if (n % 500 === 0) progress(`Stat Weights: ${n0(n)} von ${n0(job.iter)} Durchläufen`); } });
+        w = weightsFromSim(r.weights);
+        dpsPerAp = r.weights.find((x) => x.stat === 'ap')?.dpsPerPoint ?? 0;
+      }
+      const gear: Record<string, { link?: string; tooltip?: string[] }> = {};
+      for (const [slot, it] of Object.entries(job.equipped)) if (it?.tooltip) gear[slot] = { link: it.itemId, tooltip: it.tooltip };
+      const eq = gearFromExport({ gear });
+      progress('Dungeon-Loot bewerten …');
+      const slots = suggestUpgrades(eq, w, job.opts);
+      progress('Waffen simulieren …');
+      const weapon = simWeaponUpgrades(eq, w, job.opts, job.profile, job.enc, { pool: 12, iterations: job.max ? 20_000 : 3000 });
+      if (weapon) {
+        const i = slots.findIndex((x) => x.slot === weapon.slot.slot);
+        if (i >= 0) slots[i] = weapon.slot;
+      }
+      slots.sort((a, b) => (b.upgrades[0]?.gain ?? 0) - (a.upgrades[0]?.gain ?? 0));
+      const res: UpgradeResult = { slots, dpsPerAp, weightsFrom: job.weights ? 'vorhanden' : 'neu berechnet' };
+      return res;
+    }
   }
 }
