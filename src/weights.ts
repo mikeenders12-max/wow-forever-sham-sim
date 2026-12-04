@@ -17,6 +17,8 @@ export const WEIGHT_DELTAS: Partial<Record<WeightStat, number>> = {
   str: 50,
   agi: 50,
   int: 50,
+  spi: 50,
+  mp5: 10,
   ap: 100,
   crit: 2,
   hit: 2,

@@ -10,15 +10,17 @@ import type { Encounter, Profile } from './types.ts';
 
 export type AbilityId =
   | 'rageOfTheFarseer' | 'bloodFury' | 'berserking' | 'stormstrike' | 'earthShockSS'
-  | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'fireNova';
+  | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'fireNova'
+  | 'maelstromBolt5' | 'maelstromBolt4' | 'maelstromBolt3';
 
 export const ALL_ABILITIES: AbilityId[] = [
   'rageOfTheFarseer', 'bloodFury', 'berserking', 'stormstrike', 'earthShockSS',
   'earthShock', 'flameShock', 'lightningShield', 'searingTotem', 'fireNova',
+  'maelstromBolt5', 'maelstromBolt4', 'maelstromBolt3',
 ];
 
 export const DEFAULT_ROTATION: AbilityId[] = [
-  'rageOfTheFarseer', 'bloodFury', 'berserking', 'stormstrike', 'lightningShield',
+  'rageOfTheFarseer', 'bloodFury', 'berserking', 'maelstromBolt5', 'stormstrike', 'lightningShield',
   'earthShockSS', 'flameShock', 'searingTotem', 'fireNova', 'earthShock',
 ];
 
@@ -37,6 +39,7 @@ export interface FightResult {
   bySource: Record<string, SourceStats>;
   manaEnd: number;
   manaMin: number;
+  drinkTime?: number;
 }
 
 /** Welche Fähigkeiten gibt es auf diesem Level mit diesen Talenten und dieser Rasse? */
@@ -54,6 +57,9 @@ export function availableAbilities(profile: Profile, enc?: Encounter): AbilityId
   if (rankAt(SPELLS.lightningShield.ranks, lvl, KR.lightningShield) && (!enc || enc.targetAttacksYou)) out.push('lightningShield');
   if (rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)) out.push('searingTotem');
   if (rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova) && rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)) out.push('fireNova');
+  if (tal('maelstromWeapon') > 0 && rankAt(SPELLS.lightningBolt.ranks, lvl, KR.lightningBolt)) {
+    out.push('maelstromBolt5', 'maelstromBolt4', 'maelstromBolt3');
+  }
   return out;
 }
 
@@ -79,6 +85,9 @@ class Fight {
   ssBuffUntil = -1;
   edUntil = -1;
   issUntil = -1;
+  mwStacks = 0;
+  mwUntil = -1;
+  castEnd = 0;
   clearcast = false;
   lsReadyAt = 0;
   rofUntil = -1;
@@ -206,6 +215,12 @@ class Fight {
     this.deal(name, dmg, res === 'crit');
 
     if (res === 'crit' && this.tal('flurry') > 0) this.flurryCharges = TE.flurryCharges;
+    const mw = this.tal('maelstromWeapon');
+    if (mw > 0 && this.rng.chance(Math.min(1, (TE.maelstromPpmPerRank * mw * w.speed) / 60))) {
+      if (this.t > this.mwUntil) this.mwStacks = 0;
+      this.mwStacks = Math.min(TE.maelstromMaxStacks, this.mwStacks + 1);
+      this.mwUntil = this.t + TE.maelstromDuration;
+    }
     if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0, false);
     const wf = this.s.windfury;
     if (canProcWf && wf.source !== 'none' && this.rng.chance(wf.chance)) {
@@ -223,6 +238,11 @@ class Fight {
   }
 
   autoAttack() {
+    // Während eines Zaubers wird nicht geschlagen; der Schlag kommt direkt nach dem Zauber
+    if (this.t < this.castEnd) {
+      this.nextSwing = this.castEnd;
+      return;
+    }
     this.weaponHit('Nahkampf', true, 0, true);
     this.nextSwing = this.t + this.swingInterval();
   }
@@ -351,6 +371,31 @@ class Fight {
         this.gcdUntil = t + C.totemGcd;
         return true;
       }
+      case 'maelstromBolt5':
+      case 'maelstromBolt4':
+      case 'maelstromBolt3': {
+        const need = Number(id.slice(-1));
+        if (this.gcdUntil > t || this.t > this.mwUntil || this.mwStacks < need) return false;
+        const r = rankAt(SPELLS.lightningBolt.ranks, lvl, KR.lightningBolt)!;
+        const red = Math.min(1, TE.maelstromReductionPerStack * this.mwStacks);
+        const cost = r.mana * (1 - TE.convectionPerRank * this.tal('convection')) * (1 - red);
+        if (!this.spend(this.ccCost(cost))) return false;
+        const spellHaste = t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1;
+        const castTime = (r.cast * (1 - red)) / spellHaste;
+        let mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        if (this.ssBuffUntil > t) {
+          mult *= 1 + SPELLS.stormstrike.buffBonus;
+          this.ssBuffUntil = -1;
+        }
+        // Vereinfachung: Schaden sofort, Nahkampf pausiert bis Zauberende
+        this.spellDamage('Lightning Bolt (Maelstrom)', r.min, r.max, r.cast / 3.5, true, mult);
+        this.afterDamageSpell();
+        this.mwStacks = 0;
+        this.castEnd = t + castTime;
+        this.gcdUntil = Math.max(t + C.gcd / spellHaste, this.castEnd);
+        if (this.nextSwing < this.castEnd) this.nextSwing = this.castEnd;
+        return true;
+      }
       case 'fireNova': {
         if (this.gcdUntil > t || !ready(id) || this.totem.until <= t) return false;
         const r = rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova)!;
@@ -379,6 +424,7 @@ class Fight {
 
   act() {
     this.usePotion();
+    if (this.t < this.castEnd) return;
     // Mehrere Aktionen pro Zeitpunkt möglich (z. B. Cooldown ohne GCD + Stormstrike)
     for (let guard = 0; guard < 5; guard++) {
       let did = false;
@@ -401,15 +447,15 @@ class Fight {
     const r = rankAt(SPELLS.lightningBolt.ranks, this.p.level, this.p.knownRanks?.lightningBolt);
     if (!r) return;
     if (!this.spend(r.mana * (1 - TE.convectionPerRank * this.tal('convection')))) return;
-    this.t = r.cast;
+    this.regen(r.cast);
+    this.t += r.cast;
     this.spellDamage('Lightning Bolt (Pull)', r.min, r.max, r.cast / 3.5, true, 1 + TE.concussionPerRank * this.tal('concussion'));
     this.nextSwing = this.t;
     this.mobNextSwing = this.t + 0.5;
   }
 
-  run(): FightResult {
-    if (this.p.pullWithLightningBolt) this.pull();
-    const end = this.enc.duration;
+  /** Kämpft gegen das aktuelle Ziel, bis es tot ist oder die Zeit `end` erreicht ist. */
+  fightOne(end: number) {
     while (this.t < end && this.alive()) {
       this.act();
       const next = Math.min(
@@ -446,11 +492,43 @@ class Fight {
         this.totem.nextTick += SPELLS.searingTotem.interval;
       }
     }
-    const duration = Math.max(this.t, 0.001);
-    const killed = !this.alive();
-    // Overkill abziehen, damit DPS bei Mobs nicht überschätzt wird
-    const damage = killed && this.enc.targetHealth !== undefined ? this.enc.targetHealth : this.dealt;
-    return { damage, duration, dps: damage / duration, killed, bySource: this.sources, manaEnd: this.mana, manaMin: this.manaMin };
+  }
+
+  run(): FightResult {
+    const chain = Math.max(1, this.enc.chainCount ?? 1);
+    const hpEach = this.enc.targetHealth;
+    let damage = 0;
+    let kills = 0;
+    for (let i = 0; i < chain; i++) {
+      if (i > 0) {
+        // Laufweg zum nächsten Mob: Regeneration ohne Kampf, Totem bleibt zurück
+        const gap = this.enc.chainGap ?? 4;
+        this.regen(gap);
+        this.t += gap;
+        this.hp = hpEach ?? Infinity;
+        this.dot = { until: -1, nextTick: Infinity, tick: 0 };
+        this.totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
+        this.nextSwing = this.t;
+        this.mobNextSwing = this.t + 0.5;
+      }
+      const start = this.t;
+      const dealtBefore = this.dealt;
+      if (this.p.pullWithLightningBolt) this.pull();
+      this.fightOne(start + this.enc.duration);
+      if (!this.alive()) {
+        kills++;
+        damage += hpEach ?? this.dealt - dealtBefore; // Overkill nicht mitzählen
+      } else {
+        damage += this.dealt - dealtBefore;
+        break;
+      }
+    }
+    // Beim Questen: fehlendes Mana am Ende muss getrunken werden (zählt als Zeit)
+    let drink = 0;
+    if (chain > 1 && this.enc.drinkManaPerSec) drink = (this.s.maxMana - this.mana) / this.enc.drinkManaPerSec;
+    const duration = Math.max(this.t + drink, 0.001);
+    const killed = kills === chain;
+    return { damage, duration, dps: damage / duration, killed, bySource: this.sources, manaEnd: this.mana, manaMin: this.manaMin, drinkTime: drink };
   }
 }
 
@@ -466,6 +544,8 @@ export interface SimSummary {
   killRate: number;
   bySource: Record<string, SourceStats>;
   manaMinAvg: number;
+  /** Ø Trinkzeit pro Durchlauf (Questen) */
+  drinkAvg: number;
   warnings: string[];
   stats: CharStats;
 }
@@ -477,6 +557,7 @@ export function simulate(profile: Profile, enc: Encounter, iterations = 2000, se
   let dur = 0;
   let kills = 0;
   let manaMin = 0;
+  let drink = 0;
   const agg: Record<string, SourceStats> = {};
   for (let i = 0; i < iterations; i++) {
     const r = simulateOnce(profile, enc, seed + i * 7919, stats);
@@ -485,6 +566,7 @@ export function simulate(profile: Profile, enc: Encounter, iterations = 2000, se
     dur += r.duration;
     if (r.killed) kills++;
     manaMin += r.manaMin;
+    drink += r.drinkTime ?? 0;
     for (const [k, v] of Object.entries(r.bySource)) {
       const a = (agg[k] ??= { damage: 0, count: 0, crits: 0, misses: 0 });
       a.damage += v.damage / iterations;
@@ -503,6 +585,7 @@ export function simulate(profile: Profile, enc: Encounter, iterations = 2000, se
     killRate: kills / iterations,
     bySource: agg,
     manaMinAvg: manaMin / iterations,
+    drinkAvg: drink / iterations,
     warnings,
     stats,
   };

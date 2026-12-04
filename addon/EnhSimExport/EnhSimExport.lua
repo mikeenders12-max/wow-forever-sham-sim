@@ -241,7 +241,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.2.0", debug = {} }
+  local d = { exporter = ADDON, version = "0.3.0", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")
@@ -264,6 +264,18 @@ local function collect()
   d.spellPowerNature = safe(GetSpellBonusDamage, 4)
   d.expertise = safeAll(GetExpertise)
   d.mana = safe(UnitPowerMax, "player", 0)
+  -- Mana pro Sekunde: außerhalb der 5-Sekunden-Regel und beim Zaubern (inkl. Mindfulness)
+  local regen = safeAll(GetManaRegen)
+  d.manaRegen = { base = regen[1], casting = regen[2] }
+  -- Buffs über die moderne API (UnitBuff fehlt im Forever-Client)
+  if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+    d.auras = {}
+    for i = 1, 40 do
+      local a = safe(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+      if type(a) ~= "table" then break end
+      d.auras[#d.auras + 1] = { name = a.name, spellID = a.spellId, stacks = a.applications }
+    end
+  end
   d.health = safe(UnitHealthMax, "player")
   local dmg = safeAll(UnitDamage, "player")
   d.damage = { min = dmg[1], max = dmg[2], offMin = dmg[3], offMax = dmg[4], physPos = dmg[5], physNeg = dmg[6], percent = dmg[7] }
@@ -289,11 +301,13 @@ local function collect()
   d.talents = collectTalents(d)
   d.spells = collectSpells(d)
 
-  d.auras = {}
-  for i = 1, 40 do
-    local name = safe(UnitBuff, "player", i)
-    if not name then break end
-    d.auras[#d.auras + 1] = name
+  if not d.auras then
+    d.auras = {}
+    for i = 1, 40 do
+      local name = safe(UnitBuff, "player", i)
+      if not name then break end
+      d.auras[#d.auras + 1] = name
+    end
   end
   local mh = safeAll(GetWeaponEnchantInfo)
   d.weaponEnchant = { hasMain = mh[1], mainId = mh[4], hasOff = mh[5], offId = mh[8] }

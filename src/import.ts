@@ -19,7 +19,7 @@ interface ExportData {
   gear?: Record<string, { link?: string; tooltip?: string[] }>;
   talents?: { name?: string; talents?: ExportTalent[] }[];
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
-  auras?: string[];
+  auras?: (string | { name?: string })[];
 }
 
 const RACE_MAP: Record<string, Race> = { Orc: 'orc', Tauren: 'tauren', Troll: 'troll', Dwarf: 'dwarf', Skyborne: 'skyborne' };
@@ -91,7 +91,10 @@ export function importExport(json: string): ImportResult {
   const d = JSON.parse(json) as ExportData;
   const warnings: string[] = [];
   if (d.class && d.class !== 'SHAMAN') warnings.push(`Klasse ist ${d.class}, nicht Schamane`);
-  if (d.auras && d.auras.length > 0) warnings.push(`Beim Export aktive Buffs: ${d.auras.join(', ')}. Gear-Werte enthalten diese Buffs.`);
+  if (Array.isArray(d.auras) && d.auras.length > 0) {
+    const names = d.auras.map((a) => (typeof a === 'string' ? a : a.name)).join(', ');
+    warnings.push(`Beim Export aktive Buffs: ${names}. Gear-Werte enthalten diese Buffs.`);
+  }
 
   const race = RACE_MAP[d.race ?? ''] ?? 'skyborne';
   if (!RACE_MAP[d.race ?? '']) warnings.push(`Rasse „${d.race}“ als Skyborne übernommen`);

@@ -94,4 +94,10 @@ export interface Encounter {
   targetSwingSpeed: number;
   /** Anteil der Gegner-Angriffe, die dich treffen (nicht ausgewichen/geblockt) */
   targetHitChance: number;
+  /** Questen: so viele Mobs nacheinander, Mana wird mitgenommen */
+  chainCount?: number;
+  /** Sekunden Laufweg zwischen zwei Mobs */
+  chainGap?: number;
+  /** Mana pro Sekunde beim Trinken; fehlendes Mana am Ende kostet Trinkzeit */
+  drinkManaPerSec?: number;
 }

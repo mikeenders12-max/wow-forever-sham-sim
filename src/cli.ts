@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * Kommandozeile:
- *   node src/cli.ts <profil.json> [--gegner mob|elite|boss|raidboss] [--diff N]
+ *   node src/cli.ts <profil.json> [--gegner mob|questen|elite|boss|raidboss] [--diff N]
  *                   [--iter N] [--weights] [--optimize] [--json]
  *   node src/cli.ts --import export.txt > profiles/mein-schamane.json
  */
 import { readFileSync } from 'node:fs';
-import { makeEncounter } from './encounters.ts';
+import { makeEncounter, type EncounterPreset } from './encounters.ts';
 import { importExport } from './import.ts';
 import { optimizeRotation } from './optimize.ts';
 import { simulate } from './sim.ts';
@@ -31,11 +31,11 @@ if (importFile) {
 
 const file = args.find((a) => !a.startsWith('--') && a.endsWith('.json'));
 if (!file) {
-  console.error('Aufruf: node src/cli.ts profiles/<profil>.json [--gegner mob|elite|boss|raidboss] [--diff N] [--iter N] [--weights] [--optimize] [--json]');
+  console.error('Aufruf: node src/cli.ts profiles/<profil>.json [--gegner mob|questen|elite|boss|raidboss] [--diff N] [--iter N] [--weights] [--optimize] [--json]');
   process.exit(1);
 }
 const profile = JSON.parse(readFileSync(file, 'utf8')) as Profile;
-const kind = opt('gegner', 'mob') as 'mob' | 'elite' | 'boss' | 'raidboss';
+const kind = opt('gegner', 'mob') as EncounterPreset;
 const enc = makeEncounter(kind, profile.level, Number(opt('diff', '0')));
 const iter = Number(opt('iter', enc.targetHealth !== undefined ? '20000' : '3000'));
 
@@ -49,6 +49,7 @@ if (!flag('json')) {
   console.log(`Gegner: ${enc.kind} Level ${enc.targetLevel}${enc.targetHealth ? `, ${enc.targetHealth} HP` : ''}, ${enc.behind ? 'von hinten' : 'von vorne'}`);
   for (const w of res.warnings) console.log(`  ! ${w}`);
   console.log(`\nDPS: ${fmt(res.dps)} ± ${fmt(res.dpsStdErr * 1.96)} (95 %)   Kampfdauer Ø ${fmt(res.avgDuration)} s   Mana-Tiefstand Ø ${Math.round(res.manaMinAvg)}/${Math.round(res.stats.maxMana)}`);
+  if (enc.chainCount && enc.chainCount > 1) console.log(`Questen: ${enc.chainCount} Mobs am Stück, davon Ø ${fmt(res.drinkAvg)} s Trinken am Ende (Gesamtzeit inkl. Trinken)`);
   console.log(`Werte: AP ${Math.round(res.stats.ap)}, Crit ${fmt(res.stats.meleeCrit, 2)} %, Str ${Math.round(res.stats.str)}, Agi ${Math.round(res.stats.agi)}, Int ${Math.round(res.stats.int)}`);
   console.log('\nSchaden nach Quelle:');
   const total = Object.values(res.bySource).reduce((a, b) => a + b.damage, 0);

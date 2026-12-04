@@ -276,6 +276,11 @@ export const TALENT_EFFECTS = {
   tidalFocusHitPerRank: 1,
   mindfulnessPerRank: 0.5 / 3,
   improvedStormstrikeRegen: 0.5,
+  /** Maelstrom Weapon: Export 1/5 mit 3,2er Waffe = 32 % → 6 Procs pro Minute je Rang (Rang-Skalierung geschätzt) */
+  maelstromPpmPerRank: 6,
+  maelstromMaxStacks: 5,
+  maelstromDuration: 30,
+  maelstromReductionPerStack: 0.20,
   improvedStormstrikeDuration: 15,
 };
 

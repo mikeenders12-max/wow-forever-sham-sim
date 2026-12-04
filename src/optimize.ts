@@ -1,28 +1,14 @@
 /**
- * Rotationsoptimierer: probiert Reihenfolgen der verfügbaren Fähigkeiten durch
- * (Cooldowns ohne GCD stehen immer vorne) und behält die mit dem höchsten DPS.
- * Zweistufig: viele Kandidaten mit wenigen Iterationen, die besten mit vielen.
+ * Rotationsoptimierer: lokale Suche über Prioritätslisten der verfügbaren Fähigkeiten.
+ * Start mit der Standardrotation, dann wird wiederholt jede Fähigkeit verschoben, entfernt
+ * oder hinzugefügt; Verbesserungen werden übernommen. Cooldowns ohne GCD stehen immer vorne.
+ * Bewertet wird mit festen Seeds (gleiche Zufallszahlen für alle Kandidaten).
  */
-import { availableAbilities, simulate, type AbilityId } from './sim.ts';
+import { availableAbilities, DEFAULT_ROTATION, simulate, type AbilityId } from './sim.ts';
 import type { Encounter, Profile } from './types.ts';
 
 const OFF_GCD: AbilityId[] = ['rageOfTheFarseer', 'bloodFury', 'berserking'];
-
-function permutations<T>(items: T[]): T[][] {
-  if (items.length <= 1) return [items];
-  const out: T[][] = [];
-  items.forEach((x, i) => {
-    const rest = [...items.slice(0, i), ...items.slice(i + 1)];
-    for (const p of permutations(rest)) out.push([x, ...p]);
-  });
-  return out;
-}
-
-function subsets<T>(items: T[]): T[][] {
-  const out: T[][] = [];
-  for (let m = 1; m < 1 << items.length; m++) out.push(items.filter((_, i) => m & (1 << i)));
-  return out;
-}
+const MAELSTROM: AbilityId[] = ['maelstromBolt5', 'maelstromBolt4', 'maelstromBolt3'];
 
 export interface RotationCandidate {
   rotation: AbilityId[];
@@ -30,40 +16,85 @@ export interface RotationCandidate {
   stdErr: number;
 }
 
-export function optimizeRotation(profile: Profile, enc: Encounter, opts = { quickIter: 150, finalIter: 2000, keep: 8, maxCandidates: 4000 }): RotationCandidate[] {
+/** Ungültige oder sinnlose Kombinationen aussortieren. */
+function valid(rot: AbilityId[]): boolean {
+  if (rot.filter((a) => MAELSTROM.includes(a)).length > 1) return false;
+  if (rot.includes('earthShockSS') && !rot.includes('stormstrike')) return false;
+  if (rot.includes('fireNova') && !rot.includes('searingTotem')) return false;
+  const es = rot.indexOf('earthShock');
+  const ess = rot.indexOf('earthShockSS');
+  if (es >= 0 && ess > es) return false; // „ES nur mit Buff“ hinter normalem ES wirkt nie
+  return true;
+}
+
+function neighbours(rot: AbilityId[], pool: AbilityId[]): AbilityId[][] {
+  const out: AbilityId[][] = [];
+  for (let i = 0; i < rot.length; i++) {
+    // entfernen
+    out.push([...rot.slice(0, i), ...rot.slice(i + 1)]);
+    // verschieben
+    for (let j = 0; j < rot.length; j++) {
+      if (i === j) continue;
+      const r = [...rot];
+      const [x] = r.splice(i, 1);
+      r.splice(j, 0, x);
+      out.push(r);
+    }
+  }
+  // hinzufügen
+  for (const a of pool) {
+    if (rot.includes(a)) continue;
+    for (let j = 0; j <= rot.length; j++) out.push([...rot.slice(0, j), a, ...rot.slice(j)]);
+  }
+  // Maelstrom-Schwelle tauschen
+  for (const m of MAELSTROM) {
+    const i = rot.findIndex((a) => MAELSTROM.includes(a));
+    if (i >= 0 && rot[i] !== m) {
+      const r = [...rot];
+      r[i] = m;
+      out.push(r);
+    }
+  }
+  return out.filter(valid);
+}
+
+export function optimizeRotation(
+  profile: Profile,
+  enc: Encounter,
+  opts = { quickIter: 400, finalIter: 3000, keep: 5, maxRounds: 12 },
+): RotationCandidate[] {
   const avail = availableAbilities(profile, enc);
   const offGcd = avail.filter((a) => OFF_GCD.includes(a));
-  const onGcd = avail.filter((a) => !OFF_GCD.includes(a));
+  const pool = avail.filter((a) => !OFF_GCD.includes(a));
 
-  const seen = new Set<string>();
-  const candidates: AbilityId[][] = [[...offGcd]]; // nur Auto-Attack (+ Cooldowns)
-  for (const sub of subsets(onGcd)) {
-    // earthShockSS ist nur sinnvoll, wenn Stormstrike vorkommt
-    if (sub.includes('earthShockSS') && !sub.includes('stormstrike')) continue;
-    if (sub.includes('fireNova') && !sub.includes('searingTotem')) continue;
-    for (const perm of permutations(sub)) {
-      // Variante „ES nur mit SS-Buff“ hinter normalem ES ist wirkungslos
-      const es = perm.indexOf('earthShock');
-      const ess = perm.indexOf('earthShockSS');
-      if (es >= 0 && ess > es) continue;
-      const key = perm.join(',');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      candidates.push([...offGcd, ...perm]);
-      if (candidates.length >= opts.maxCandidates) break;
+  const evalRot = (rot: AbilityId[]) => simulate({ ...profile, rotation: [...offGcd, ...rot] }, enc, opts.quickIter, 99).dps;
+  const seen = new Map<string, number>();
+  const score = (rot: AbilityId[]) => {
+    const k = rot.join(',');
+    if (!seen.has(k)) seen.set(k, evalRot(rot));
+    return seen.get(k)!;
+  };
+
+  let best = DEFAULT_ROTATION.filter((a) => pool.includes(a));
+  let bestDps = score(best);
+  for (let round = 0; round < opts.maxRounds; round++) {
+    let improved = false;
+    for (const n of neighbours(best, pool)) {
+      const d = score(n);
+      if (d > bestDps + 1e-9) {
+        best = n;
+        bestDps = d;
+        improved = true;
+      }
     }
-    if (candidates.length >= opts.maxCandidates) break;
+    if (!improved) break;
   }
 
-  const quick = candidates.map((rotation) => {
-    const r = simulate({ ...profile, rotation }, enc, opts.quickIter, 99);
-    return { rotation, dps: r.dps, stdErr: r.dpsStdErr };
-  });
-  quick.sort((a, b) => b.dps - a.dps);
-
-  const final = quick.slice(0, opts.keep).map(({ rotation }) => {
-    const r = simulate({ ...profile, rotation }, enc, opts.finalIter, 12345);
-    return { rotation, dps: r.dps, stdErr: r.dpsStdErr };
+  const top = [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, opts.keep);
+  const final = top.map(([k]) => {
+    const rot = (k ? k.split(',') : []) as AbilityId[];
+    const r = simulate({ ...profile, rotation: [...offGcd, ...rot] }, enc, opts.finalIter, 12345);
+    return { rotation: [...offGcd, ...rot], dps: r.dps, stdErr: r.dpsStdErr };
   });
   final.sort((a, b) => b.dps - a.dps);
   return final;
