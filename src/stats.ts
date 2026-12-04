@@ -1,9 +1,9 @@
-import { BUFFS, CONSUMABLES, WINDFURY_TOTEM, type BuffDef } from './data/buffs.ts';
+import { CONSUMABLES, WINDFURY_TOTEM, resolveBuff, type BuffDef } from './data/buffs.ts';
 import {
   BASE_MANA, COMBAT_CONSTANTS as C, FLAMETONGUE, RACE_MODS, ROCKBITER, SHAMAN_BASE, TALENTS,
   TALENT_EFFECTS as TE, WINDFURY_WEAPON,
 } from './data/shaman.ts';
-import { EMPTY_STATS, type Profile, type Stats } from './types.ts';
+import { EMPTY_STATS, type Encounter, type Profile, type Stats } from './types.ts';
 
 export interface CharStats {
   level: number;
@@ -92,22 +92,34 @@ export function flametongueDamage(level: number, speed: number, maxRank?: number
   return (r.min + (r.max - r.min) * t) / FLAMETONGUE.tooltipIncludesEw;
 }
 
-export function activeBuffDefs(profile: Profile): { defs: BuffDef[]; warnings: string[] } {
+/** Raid-Instanz? Dann wirken Weltbuffs (Warchief's Blessing, Songflower, ...) in Forever nicht. */
+export function isRaid(enc?: Pick<Encounter, 'raid'>): boolean {
+  return !!enc?.raid;
+}
+
+export function activeBuffDefs(profile: Profile, enc?: Pick<Encounter, 'raid'>): { defs: BuffDef[]; warnings: string[] } {
   const defs: BuffDef[] = [];
   const warnings: string[] = [];
   const groups = new Map<string, string>();
-  const take = (id: string, d: BuffDef | undefined, kind: string) => {
+  const raid = isRaid(enc);
+  const skippedWorld: string[] = [];
+  const take = (id: string, d: BuffDef | undefined, kind: string, tooLow = false) => {
     if (!d) { warnings.push(`Unbekannte${kind}: ${id}`); return; }
+    if (raid && d.cat === 'welt') { skippedWorld.push(d.name.replace(/ \(.*\)$/, '')); return; }
     if (d.group) {
       const other = groups.get(d.group);
       if (other) { warnings.push(`${d.name} stapelt nicht mit ${other}, nur der erste zählt`); return; }
       groups.set(d.group, d.name);
     }
-    if (d.cat !== 'gruppe' && d.cat !== 'welt' && d.minLevel > profile.level) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
+    if (tooLow || (d.cat !== 'gruppe' && d.cat !== 'welt' && d.minLevel > profile.level)) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
     defs.push(d);
   };
-  for (const id of profile.buffs) take(id, BUFFS[id], 'r Buff');
+  for (const id of profile.buffs) {
+    const r = resolveBuff(id, profile.level);
+    take(id, r.def, 'r Buff', r.tooLow);
+  }
   for (const id of profile.consumables) take(id, CONSUMABLES[id], 's Verbrauchsgut');
+  if (skippedWorld.length) warnings.push(`Raid: Weltbuffs wirken nicht und werden ignoriert (${skippedWorld.join(', ')})`);
   return { defs, warnings };
 }
 
@@ -134,11 +146,11 @@ export function validateTalents(profile: Profile): string[] {
   return warnings;
 }
 
-export function computeStats(profile: Profile): { stats: CharStats; warnings: string[] } {
+export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'creatureType' | 'forest'>): { stats: CharStats; warnings: string[] } {
   const lvl = profile.level;
   const tal = (id: string) => profile.talents[id] ?? 0;
   const kr = profile.knownRanks ?? {};
-  const { defs, warnings } = activeBuffDefs(profile);
+  const { defs, warnings } = activeBuffDefs(profile, enc);
 
   const add: Stats = { ...EMPTY_STATS };
   const sum = (s: Partial<Stats> | undefined) => {
@@ -146,6 +158,9 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
     for (const k of Object.keys(s) as (keyof Stats)[]) add[k] += s[k] ?? 0;
   };
   sum(profile.gear);
+  for (const c of profile.conditional ?? []) {
+    if ((c.forest && enc?.forest) || (c.creature && c.creature === enc?.creatureType)) sum(c.stats);
+  }
   let mult = 1;
   let weaponBonusDamage = 0;
   let wfTotem = false;
@@ -160,6 +175,7 @@ export function computeStats(profile: Profile): { stats: CharStats; warnings: st
     if (d.special === 'windfuryTotem') wfTotem = true;
   }
 
+  if (add.haste) meleeHaste *= 1 + add.haste / 100;
   const b = baseStats(profile);
   const str = (b.str + add.str) * mult;
   const agi = (b.agi + add.agi) * mult;

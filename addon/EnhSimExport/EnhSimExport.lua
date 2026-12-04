@@ -210,6 +210,16 @@ local function collectTalents(d)
       for _, treeID in ipairs(config.treeIDs) do
         for _, nodeID in ipairs(safe(C_Traits.GetTreeNodes, treeID) or {}) do
           local node = safe(C_Traits.GetNodeInfo, configID, nodeID)
+          -- Alle Knoten mit Position merken (für die Baum-Ansicht im Sim)
+          if type(node) == "table" and node.posX then
+            local eid = node.activeEntry and node.activeEntry.entryID or (node.entryIDs and node.entryIDs[1])
+            local en = eid and safe(C_Traits.GetEntryInfo, configID, eid)
+            local df = type(en) == "table" and en.definitionID and safe(C_Traits.GetDefinitionInfo, en.definitionID)
+            local sid = type(df) == "table" and (df.spellID or df.overriddenSpellID) or nil
+            local nm = sid and ((C_Spell and C_Spell.GetSpellName and safe(C_Spell.GetSpellName, sid)) or safe(GetSpellInfo, sid))
+            d.talentNodes = d.talentNodes or {}
+            d.talentNodes[#d.talentNodes + 1] = { tree = treeID, name = nm, rank = node.activeRank or 0, maxRank = node.maxRanks, x = node.posX, y = node.posY, spellID = sid }
+          end
           if type(node) == "table" and (node.activeRank or 0) > 0 then
             local entryID = node.activeEntry and node.activeEntry.entryID or (node.entryIDs and node.entryIDs[1])
             local entry = entryID and safe(C_Traits.GetEntryInfo, configID, entryID)
@@ -315,7 +325,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.4.0", debug = {} }
+  local d = { exporter = ADDON, version = "0.5.0", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")

@@ -31,11 +31,13 @@ export interface Stats {
   spellHit: number; // %
   mp5: number;
   expertise: number;
+  /** Nahkampftempo in % (z. B. Benutzen-Effekte, gemittelt) */
+  haste: number;
 }
 
 export const EMPTY_STATS: Stats = {
   str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
-  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0,
+  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0,
 };
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
@@ -52,6 +54,8 @@ export interface WeaponProc {
   /** DoT: Dauer und Tick-Abstand in s */
   duration?: number;
   interval?: number;
+  /** Eigene Rate (Procs/min), z. B. Benutzen-Schaden alle N s; sonst die Waffen-Proc-Rate */
+  ppm?: number;
 }
 
 export interface Weapon {
@@ -93,11 +97,27 @@ export interface Profile {
   rotation?: string[];
   /** Procs pro Minute für „Chance on hit“-Effekte der Waffe (Classic-Annahme 1,0) */
   weaponProcPpm?: number;
+  /** Bedingte Werte aus Items (nur gegen bestimmte Gegnertypen oder in Wald/Grasland) */
+  conditional?: ConditionalStats[];
+  /** Flache Mana-Ersparnis je Zauber (z. B. Totem-Relikte) */
+  costReduction?: Partial<Record<CostKey, number>>;
   /** Kampf mit Lightning Bolt aus der Distanz eröffnen (Leveln). */
   pullWithLightningBolt?: boolean;
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';
+
+export type CostKey = 'stormstrike' | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'lightningBolt' | 'fireNova';
+
+export type CreatureType = 'humanoid' | 'beast' | 'undead' | 'demon' | 'elemental' | 'dragonkin' | 'giant' | 'mechanical';
+
+export interface ConditionalStats {
+  text: string;
+  stats: Partial<Stats>;
+  creature?: CreatureType;
+  /** Gilt nur in Wald- und Graslandgebieten */
+  forest?: boolean;
+}
 
 export interface Encounter {
   kind: EncounterKind;
@@ -121,4 +141,10 @@ export interface Encounter {
   chainGap?: number;
   /** Mana pro Sekunde beim Trinken; fehlendes Mana am Ende kostet Trinkzeit */
   drinkManaPerSec?: number;
+  /** Raid-Instanz: Weltbuffs wirken nicht */
+  raid?: boolean;
+  /** Gegnertyp (für Items wie „+X gegen Untote“) */
+  creatureType?: CreatureType;
+  /** Kampf in Wald-/Graslandgebiet (Forever-Items mit verdreifachtem Effekt) */
+  forest?: boolean;
 }

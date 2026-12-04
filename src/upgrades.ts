@@ -7,12 +7,14 @@
 import { COMBAT_CONSTANTS } from './data/shaman.ts';
 import { LOOT, type LootItem, type LootSlot } from './data/loot.ts';
 import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
+import { parseUseDamage, parseUseEffects, procAverage, useAverageStats, type UseEffect } from './effects.ts';
 import { simulate } from './sim.ts';
-import type { Encounter, Profile, Stats, WeaponType } from './types.ts';
+import type { Encounter, Profile, Stats, WeaponProc, WeaponType } from './types.ts';
 import type { WeightResult } from './weights.ts';
 
 /** Gewicht je Punkt in AP. Prozentwerte (crit, hit, spellCrit, spellHit, expertise) je 1 %. */
-export type ItemWeights = Partial<Record<keyof Stats | 'weaponDps', number>>;
+export type ItemWeights = Partial<Record<keyof Stats | 'weaponDps' | 'procDps' | 'procPpm', number>>;
+// procDps: AP-Äquivalent je 1 DPS aus Procs (= 1 / DPS je AP); procPpm: Proc-Rate der Waffen-Procs (Standard 1)
 
 /**
  * Mikes Weights, Troll Level 52, Questen (aus der Sim, Stand 2026-12-04).
@@ -37,7 +39,7 @@ export function weightsFromSim(results: WeightResult[]): ItemWeights {
 /** Waffen-DPS ohne Boni */
 export const weaponDps = (wp: { min: number; max: number; speed: number }) => (wp.min + wp.max) / 2 / wp.speed;
 
-export interface ScoredStats { stats: Partial<Stats>; weapon?: { min: number; max: number; speed: number } }
+export interface ScoredStats { stats: Partial<Stats>; weapon?: { min: number; max: number; speed: number }; procs?: WeaponProc[]; uses?: UseEffect[] }
 
 /** Wert in AP-Äquivalent. */
 export function scoreItem(item: ScoredStats, w: ItemWeights): number {
@@ -48,7 +50,19 @@ export function scoreItem(item: ScoredStats, w: ItemWeights): number {
     sum += val * (w[k] ?? 0);
   }
   if (item.weapon) sum += weaponDps(item.weapon) * (w.weaponDps ?? 0);
+  // Benutzen-Effekte als Durchschnitt, Schadens-Procs über DPS je AP
+  if (item.uses?.length) sum += scoreItem({ stats: useAverageStats(item.uses) }, w);
+  if (item.procs?.length && w.procDps) {
+    for (const p of item.procs) sum += ((p.ppm ?? w.procPpm ?? 1) / 60) * procAverage(p) * w.procDps;
+  }
   return sum;
+}
+
+/** Procs und Benutzen-Effekte aus Tooltip-Zeilen (für die Bewertung). */
+export function effectsOf(lines: string[] | undefined): { procs?: WeaponProc[]; uses?: UseEffect[] } {
+  const procs = [...parseProcs(lines), ...parseUseDamage(lines)];
+  const uses = parseUseEffects(lines);
+  return { ...(procs.length ? { procs } : {}), ...(uses.length ? { uses } : {}) };
 }
 
 // ---------------------------------------------------------------- angelegte Ausrüstung
@@ -80,6 +94,7 @@ export function gearFromExport(json: string | { gear?: Record<string, { link?: s
       // Verzauberungen bleiben beim Itemwechsel nicht erhalten, deshalb ohne „Enchanted:“ bewerten
       stats: parseItemTooltip(lines.filter((l) => !/^(Enchanted|Verzaubert):/i.test(l))),
       ...(wp ? { weapon: { min: wp.min, max: wp.max, speed: wp.speed }, twoHand: wp.twoHand } : {}),
+      ...effectsOf(lines),
     });
   }
   return out;
@@ -253,8 +268,10 @@ function collectCandidates(
       .filter((s) => (!o.instances || o.instances.includes(s.instanceKey)) && s.minLevel <= maxLevel)
       .sort((a, b) => a.minLevel - b.minLevel);
     if (where.length === 0 || !usable(item, o)) continue;
-    const score = scoreItem(item, weights);
+    const fx = effectsOf(item.extra);
+    const score = scoreItem({ ...item, ...fx }, weights);
     const notes = [...(item.extra ?? [])];
+    if (fx.procs || fx.uses) notes.unshift('Effekt eingerechnet: ' + [...(fx.procs ?? []).map((p) => p.ppm ? 'Benutzen-Schaden' : 'Proc'), ...(fx.uses ?? []).map(() => 'Benutzen-Buff (Durchschnitt)')].join(', '));
     if (item.source === 'classic') notes.unshift('Nur Classic-Daten: in Forever evtl. ersetzt oder geändert');
     if (item.source === 'forever-unbestätigt') notes.unshift('Datamined, Boss noch nicht bestätigt');
     if (item.randomSuffix) notes.unshift('Zufallswerte („of the …“): Bewertung ohne Bonuswerte');
@@ -319,7 +336,12 @@ export function simWeaponUpgrades(
       gear[k] = (gear[k] ?? 0) - (cur.stats[k] ?? 0) + (c.stats[k] ?? 0);
     }
     const type = (['axe', 'mace', 'dagger', 'fist', 'staff'] as WeaponType[]).find((t) => t === c.sub) ?? 'mace';
-    const procs = parseProcs(c.notes);
+    // Procs anderer Items behalten, die der alten Waffe ersetzen; Benutzen-Werte der neuen Waffe als Durchschnitt
+    const keep = (profile.weapon.procs ?? []).filter((x) => !(cur.procs ?? []).some((y) => y.text === x.text));
+    const fx = effectsOf(c.notes);
+    const procs = [...keep, ...(fx.procs ?? [])];
+    for (const [k, v] of Object.entries(useAverageStats(fx.uses ?? [])) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) + v;
+    for (const [k, v] of Object.entries(useAverageStats(cur.uses ?? [])) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) - v;
     const p: Profile = { ...profile, gear, weapon: { min: c.weapon!.min, max: c.weapon!.max, speed: c.weapon!.speed, twoHand: group.key === 'twoHand', type, ...(procs.length ? { procs } : {}) } };
     const dps = dpsOf(p);
     return { ...c, gain: (dps - baseDps) / dpsPerAp, notes: [`Sim: ${((dps - baseDps >= 0 ? '+' : '') + (dps - baseDps).toFixed(1)).replace('.', ',')} DPS`, ...c.notes] };

@@ -170,3 +170,42 @@ export const WINDFURY_TOTEM = {
     { level: 52, ap: 246 },
   ],
 };
+
+/**
+ * Buffs mit mehreren Rängen (z. B. strengthOfEarth1..5): Schlüssel = Präfix, Werte = Rang-IDs aufsteigend.
+ * In der Oberfläche wählt man nur den Buff, der Sim nimmt den höchsten Rang, den es auf dem Level gibt.
+ */
+export const RANKED_BUFFS: Record<string, string[]> = (() => {
+  const out: Record<string, string[]> = {};
+  for (const id of Object.keys(BUFFS)) {
+    const m = /^(.+?)(\d+)$/.exec(id);
+    if (m) (out[m[1]] ??= []).push(id);
+  }
+  for (const k of Object.keys(out)) {
+    if (out[k].length < 2) delete out[k];
+    else out[k].sort((a, b) => BUFFS[a].minLevel - BUFFS[b].minLevel);
+  }
+  return out;
+})();
+
+/** Präfix eines gerankten Buffs (auch für alte gespeicherte Rang-IDs), sonst undefined. */
+export function rankedKey(id: string): string | undefined {
+  if (RANKED_BUFFS[id]) return id;
+  const m = /^(.+?)(\d+)$/.exec(id);
+  return m && RANKED_BUFFS[m[1]] ? m[1] : undefined;
+}
+
+/** Höchster Rang auf diesem Level; liegt das Level unter Rang 1, kommt Rang 1 mit `tooLow`. */
+export function resolveBuff(id: string, level: number): { id: string; def: BuffDef | undefined; tooLow: boolean } {
+  const key = rankedKey(id);
+  if (!key) return { id, def: BUFFS[id], tooLow: false };
+  const list = RANKED_BUFFS[key];
+  let best = list[0];
+  for (const r of list) if (BUFFS[r].minLevel <= level) best = r;
+  return { id: best, def: BUFFS[best], tooLow: BUFFS[best].minLevel > level };
+}
+
+/** Name ohne Rang-Suffix (für die Oberfläche). */
+export function rankedName(key: string): string {
+  return BUFFS[RANKED_BUFFS[key][0]].name.replace(/ R\d+$/, '');
+}

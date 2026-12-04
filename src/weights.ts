@@ -29,6 +29,7 @@ export const WEIGHT_DELTAS: Partial<Record<WeightStat, number>> = {
   natureSpellPower: 60,
   fireSpellPower: 60,
   weaponDps: 5,
+  haste: 5,
 };
 
 export interface WeightResult {
@@ -58,11 +59,11 @@ export interface WeightPrecision {
 }
 
 export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1, prec: WeightPrecision = {}): { baseDps: number; weights: WeightResult[]; iterations: number } {
-  const baseStats = computeStats(profile).stats;
+  const baseStats = computeStats(profile, enc).stats;
   const entries = Object.entries(WEIGHT_DELTAS) as [WeightStat, number][];
   const variants = entries.map(([stat, delta]) => {
     const p = withStat(profile, stat, delta);
-    return { stat, delta, p, st: computeStats(p).stats, sum: 0, sumSq: 0 };
+    return { stat, delta, p, st: computeStats(p, enc).stats, sum: 0, sumSq: 0 };
   });
   let baseSum = 0;
   let n = 0;

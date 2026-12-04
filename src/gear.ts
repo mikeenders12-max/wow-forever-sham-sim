@@ -2,9 +2,10 @@
  * Ausrüstung als einzelne Items: aus Tooltips lesen, zu Werten aufsummieren und den
  * Gear-Optimierer („bestes Gear aus den Taschen“) rechnen.
  */
-import { parseItemTooltip, parseWeaponTooltip } from './import.ts';
+import { handledEffectTexts, parseConditional, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
+import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
 import { simulate } from './sim.ts';
-import type { Encounter, Profile, Stats, Weapon } from './types.ts';
+import type { ConditionalStats, CostKey, Encounter, Profile, Stats, Weapon, WeaponProc } from './types.ts';
 
 export const GEAR_SLOTS = [
   'head', 'neck', 'shoulder', 'back', 'chest', 'wrist', 'hands', 'waist', 'legs', 'feet',
@@ -38,6 +39,14 @@ export interface GearItem {
   unusable?: string;
   /** Effekte, die der Sim nicht abbildet (Procs, Benutzen-Effekte) */
   unmodeled: string[];
+  /** „Chance on hit“-Procs an Nicht-Waffen (Schmuck, Ringe, Rüstung) */
+  procs?: WeaponProc[];
+  /** „Use:“-Effekte mit Werte-Buff (Durchschnitt über die Abklingzeit) */
+  uses?: UseEffect[];
+  /** Werte nur gegen Gegnertyp X oder in Wald/Grasland */
+  conditional?: ConditionalStats[];
+  /** Mana-Ersparnis für Zauber (Totem-Relikte) */
+  costReduction?: Partial<Record<CostKey, number>>;
   tooltip?: string[];
 }
 
@@ -139,8 +148,7 @@ export function parseItem(opts: {
   const req = lines.map((l) => l.match(/^Requires Level (\d+)/i)).find(Boolean);
   const reqLevel = req ? Number(req[1]) : undefined;
   const weapon = kind === 'twoHand' || kind === 'oneHand' ? parseWeaponTooltip(lines) : undefined;
-  const procTexts = new Set((weapon?.procs ?? []).map((p) => p.text));
-  const unmodeled = lines.filter((l) => !procTexts.has(l.trim()) && (/^(Chance on hit|Use):/i.test(l) || /tripled in|when fighting|Humanoids|Undead|Demons|Beasts/i.test(l)));
+  const { procs, uses, conditional, costReduction, unmodeled } = itemEffects(lines, weapon);
   let unusable = unusableReason(lines, kind, opts.level);
   if (!unusable && reqLevel && reqLevel > opts.level) unusable = `erst ab Level ${reqLevel}`;
   return {
@@ -155,8 +163,38 @@ export function parseItem(opts: {
     where: opts.where,
     unusable,
     unmodeled,
+    ...(procs.length ? { procs } : {}),
+    ...(uses.length ? { uses } : {}),
+    ...(conditional.length ? { conditional } : {}),
+    ...(Object.keys(costReduction).length ? { costReduction } : {}),
     tooltip: lines,
   };
+}
+
+/** Effekte eines Items: Procs (außer Waffen-Procs, die stecken in weapon.procs), Benutzen-Buffs, Rest. */
+export function itemEffects(lines: string[], weapon?: Weapon): { procs: WeaponProc[]; uses: UseEffect[]; conditional: ConditionalStats[]; costReduction: Partial<Record<CostKey, number>>; unmodeled: string[] } {
+  const procs = [...(weapon ? [] : parseProcs(lines)), ...parseUseDamage(lines)];
+  const uses = parseUseEffects(lines);
+  const conditional = parseConditional(lines);
+  const costs = parseCostReduction(lines);
+  const costReduction: Partial<Record<CostKey, number>> = {};
+  for (const c of costs) for (const [k, v] of Object.entries(c.red) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
+  const handled = handledEffectTexts([...(weapon?.procs ?? []), ...procs], uses);
+  for (const c of [...conditional, ...costs]) handled.add(c.text);
+  const unmodeled = lines.filter((l) => !handled.has(l.trim()) && (/^(Equip: )?(Chance on (melee )?hit|Use):/i.test(l) || /tripled in|when fighting|Humanoids|Undead|Demons|Beasts|mana cost of/i.test(l)));
+  return { procs, uses, conditional, costReduction, unmodeled };
+}
+
+/** Effekte eines gespeicherten Items neu einlesen (nach Parser-Updates). */
+export function refreshItem(it: GearItem): void {
+  if (!it.tooltip) return;
+  if (it.weapon) { const p = parseProcs(it.tooltip); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
+  const fx = itemEffects(it.tooltip, it.weapon);
+  it.unmodeled = fx.unmodeled;
+  if (fx.procs.length) it.procs = fx.procs; else delete it.procs;
+  if (fx.uses.length) it.uses = fx.uses; else delete it.uses;
+  if (fx.conditional.length) it.conditional = fx.conditional; else delete it.conditional;
+  if (Object.keys(fx.costReduction).length) it.costReduction = fx.costReduction; else delete it.costReduction;
 }
 
 /** Summe der Werte aller angelegten Items */
@@ -165,6 +203,7 @@ export function gearStats(eq: Equipped): Partial<Stats> {
   for (const it of Object.values(eq)) {
     if (!it) continue;
     for (const [k, v] of Object.entries(it.stats) as [keyof Stats, number][]) out[k] = (out[k] ?? 0) + v;
+    if (it.uses) for (const [k, v] of Object.entries(useAverageStats(it.uses)) as [keyof Stats, number][]) out[k] = (out[k] ?? 0) + v;
   }
   return out;
 }
@@ -174,7 +213,18 @@ export function applyGear(profile: Profile, eq: Equipped, extra: Partial<Stats> 
   const gear = gearStats(eq);
   for (const [k, v] of Object.entries(extra) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) + (v ?? 0);
   const w = eq.mainHand?.weapon;
-  return { ...profile, gear, weapon: w ? { ...w, twoHand: eq.mainHand!.kind === 'twoHand' } : profile.weapon };
+  const weapon = w ? { ...w, twoHand: eq.mainHand!.kind === 'twoHand' } : { ...profile.weapon };
+  // Procs von Schmuck, Ringen und Rüstung lösen wie Waffen-Procs bei Nahkampftreffern aus
+  const extraProcs = Object.values(eq).flatMap((it) => it?.procs ?? []);
+  if (extraProcs.length) weapon.procs = [...(w ? w.procs ?? [] : (profile.weapon.procs ?? []).filter((p) => !extraProcs.some((x) => x.text === p.text))), ...extraProcs];
+  const items = Object.values(eq).filter((x): x is GearItem => !!x);
+  const conditional = items.flatMap((it) => it.conditional ?? []);
+  const costReduction: Partial<Record<CostKey, number>> = {};
+  for (const it of items) for (const [k, v] of Object.entries(it.costReduction ?? {}) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
+  const out: Profile = { ...profile, gear, weapon };
+  if (conditional.length) out.conditional = conditional; else delete out.conditional;
+  if (Object.keys(costReduction).length) out.costReduction = costReduction; else delete out.costReduction;
+  return out;
 }
 
 const sig = (eq: Equipped) => GEAR_SLOTS.map((s) => eq[s]?.key ?? '').join('|');

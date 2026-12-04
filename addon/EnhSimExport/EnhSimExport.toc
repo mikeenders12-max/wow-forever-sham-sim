@@ -1,7 +1,9 @@
 ## Interface: 16001
 ## Title: EnhSim Export
-## Notes: Exportiert Charakterwerte, Talente, Ausrüstung, Taschen-Items und Spell-Tooltips für den Enhancement-Sim.
-## Version: 0.4.0
+## Notes: Export für den Enhancement-Sim (/enhexport) und Upgrade-Anzeige mit den Stat Weights aus dem Sim (/enhsim).
+## Version: 0.5.0
 ## SavedVariables: EnhSimExportDB
 
 EnhSimExport.lua
+LootData.lua
+EnhSimAdvisor.lua

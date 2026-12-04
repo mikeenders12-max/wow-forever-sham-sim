@@ -72,6 +72,7 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
         w = weightsFromSim(r.weights);
         dpsPerAp = r.weights.find((x) => x.stat === 'ap')?.dpsPerPoint ?? 0;
       }
+      if (dpsPerAp > 0) w = { ...w, procDps: 1 / dpsPerAp, procPpm: job.profile.weaponProcPpm ?? 1 };
       const gear: Record<string, { link?: string; tooltip?: string[] }> = {};
       for (const [slot, it] of Object.entries(job.equipped)) if (it?.tooltip) gear[slot] = { link: it.itemId, tooltip: it.tooltip };
       const eq = gearFromExport({ gear });

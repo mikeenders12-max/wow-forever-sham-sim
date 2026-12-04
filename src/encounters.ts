@@ -25,7 +25,7 @@ export function makeEncounter(kind: EncounterPreset, playerLevel: number, levelD
   }
   if (kind === 'raidboss') {
     return {
-      kind: 'boss', targetLevel: playerLevel + 3, duration: 180, behind: true,
+      kind: 'boss', targetLevel: playerLevel + 3, duration: 180, behind: true, raid: true,
       targetAttacksYou: false, targetSwingSpeed: 2.0, targetHitChance: 0.8,
     };
   }

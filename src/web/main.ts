@@ -5,15 +5,18 @@
  */
 import defaultExport from '../../test/fixtures/export-troll-52-v2.json' with { type: 'json' };
 import { attackTable, spellHitChance } from '../combat.ts';
-import { BUFF_CATEGORY_LABELS, BUFFS, CONSUMABLES, type BuffCategory, type BuffDef } from '../data/buffs.ts';
+import { TALENT_LAYOUT } from '../data/talentLayout.ts';
+import { iconByItem, iconByName, wowheadItem } from './icons.ts';
+import { BUFF_CATEGORY_LABELS, BUFFS, CONSUMABLES, RANKED_BUFFS, rankedKey, rankedName, resolveBuff, type BuffCategory, type BuffDef } from '../data/buffs.ts';
 import { COMBAT_CONSTANTS, TALENTS } from '../data/shaman.ts';
 import { makeEncounter, type EncounterPreset } from '../encounters.ts';
-import { applyGear, GEAR_SLOTS, parseItem, SLOT_LABELS, slotsFor, type Equipped, type GearItem, type GearOptResult, type GearSlot } from '../gear.ts';
-import { importExport, parseProcs } from '../import.ts';
+import { applyGear, GEAR_SLOTS, parseItem, refreshItem, SLOT_LABELS, slotsFor, type Equipped, type GearItem, type GearOptResult, type GearSlot } from '../gear.ts';
+import { importExport } from '../import.ts';
 import type { RotationCandidate } from '../optimize.ts';
-import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, type SimSummary } from '../sim.ts';
-import type { Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
+import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, simulateLog, type LogEntry, type SimSummary } from '../sim.ts';
+import type { CreatureType, Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
 import type { WeightResult } from '../weights.ts';
+import { weightsAddon, weightsPawn, weightsPlain } from '../weightExport.ts';
 import { runJob, type Job, type UpgradeResult } from './jobs.ts';
 import type { ItemWeights, UpgradeSuggestion } from '../upgrades.ts';
 
@@ -91,6 +94,8 @@ interface EncSettings {
   chainGap: number;
   health: number | null;
   armor: number | null;
+  creature?: CreatureType | '';
+  forest?: boolean;
 }
 
 interface State {
@@ -124,7 +129,7 @@ function encDefaults(preset: EncounterPreset, level: number, diff: number): EncS
 function fromExport(json: string, keep?: State): State {
   const r = importExport(json);
   const p = r.profile;
-  p.buffs = keep?.profile.buffs ?? (p.level >= 38 ? ['strengthOfEarth3'] : []);
+  p.buffs = keep?.profile.buffs ?? (p.level >= 10 ? ['strengthOfEarth'] : []);
   p.consumables = keep?.profile.consumables ?? [];
   p.imbue = keep?.profile.imbue ?? p.imbue;
   return {
@@ -160,6 +165,8 @@ function encounter(): Encounter {
   if (s.preset === 'questen') { e.chainCount = s.chainCount; e.chainGap = s.chainGap; }
   if (s.health) e.targetHealth = s.health;
   if (s.armor) e.targetArmor = s.armor;
+  if (s.creature) e.creatureType = s.creature;
+  if (s.forest && s.preset !== 'raidboss') e.forest = true;
   return e;
 }
 
@@ -225,14 +232,14 @@ async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
 const STAT_LABEL: Record<string, string> = {
   str: 'Stärke', agi: 'Beweglichkeit', sta: 'Ausdauer', int: 'Intelligenz', spi: 'Willenskraft', ap: 'Angriffskraft',
   crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
-  spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %',
+  spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %', haste: 'Tempo 1 %',
 };
 
 const ABILITY_LABEL: Record<string, string> = {
   rageOfTheFarseer: 'Rage of the Farseer', bloodFury: 'Blood Fury', berserking: 'Berserking', stormstrike: 'Stormstrike',
   earthShockSS: 'Earth Shock (nur mit Stormstrike-Buff)', earthShock: 'Earth Shock', flameShock: 'Flame Shock',
   lightningShield: 'Lightning Shield', searingTotem: 'Searing Totem', fireNova: 'Fire Nova Totem',
-  maelstromBolt5: 'Lightning Bolt bei 5 Maelstrom', maelstromBolt4: 'Lightning Bolt bei 4 Maelstrom', maelstromBolt3: 'Lightning Bolt bei 3 Maelstrom',
+  pullBolt: 'Lightning Bolt (Pull)', maelstromBolt5: 'Lightning Bolt bei 5 Maelstrom', maelstromBolt4: 'Lightning Bolt bei 4 Maelstrom', maelstromBolt3: 'Lightning Bolt bei 3 Maelstrom',
 };
 
 function capsRows(sum: SimSummary, enc: Encounter): string {
@@ -313,7 +320,13 @@ function renderResults() {
     wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">in AP</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr><th>${STAT_LABEL[r.stat] ?? r.stat}</th><td class="num">${fmt(r.dpsPerPoint, 3)} <small>± ${fmt(r.stdErr * 1.96, 3)}</small></td>
       <td class="num"><b>${fmt(r.perAp, 2)}</b></td><td class="wbar"><i style="width:${Math.max(0, (100 * r.perAp) / maxW)}%"></i></td></tr>`).join('')}</tbody></table></div>
-      <p class="hint">Krit, Hit, Zauber-Hit und Expertise pro 1 %, alles andere pro Punkt. ${weights.iterations.toLocaleString('de-DE')} Durchläufe je Wert, ± ist der 95-%-Fehlerbalken.</p>`;
+      <p class="hint">Krit, Hit, Zauber-Hit, Expertise und Tempo pro 1 %, alles andere pro Punkt. ${weights.iterations.toLocaleString('de-DE')} Durchläufe je Wert, ± ist der 95-%-Fehlerbalken.</p>
+      <h4>Kopieren</h4>
+      <div class="copy">${([
+        ['addon', 'Für das Addon (/enhsim import)', weightsAddon(weights.weights, { baseDps: weights.baseDps, level: state.profile.level, scenario: PRESETS[state.enc.preset], ppm: state.profile.weaponProcPpm })],
+        ['pawn', 'Pawn-Importstring', weightsPawn(weights.weights, `EnhSim ${state.profile.level} ${PRESETS[state.enc.preset].replace(/ \(.*$/, '')}`)],
+        ['plain', 'Liste (Punkt als Dezimalzeichen)', weightsPlain(weights.weights)],
+      ] as [string, string, string][]).map(([id, label, text]) => `<label class="f"><span>${label}</span><textarea readonly rows="${id === 'plain' ? 6 : 3}" id="copy-${id}">${esc(text)}</textarea></label><button class="copybtn" data-copy="copy-${id}">Kopieren</button>`).join('')}</div>`;
   } else wb.innerHTML = '<p class="hint">Rechnet jeden Wert mit denselben Zufallszahlen nach, dauert ein paar Sekunden.</p>';
 
   // Rotation
@@ -328,6 +341,64 @@ function renderResults() {
       <p>${r.rotation.map((a) => ABILITY_LABEL[a] ?? a).join(' › ') || 'nur Auto-Attack'}</p></div>
       <button class="ghost" data-rot="${i}">Übernehmen</button></div>`).join('');
   } else rb.innerHTML = '';
+  renderTimeline();
+}
+
+// ------------------------------------------------------------------ Kampfablauf
+
+let timeline: { log: LogEntry[]; dps: number; until: number } | undefined;
+let timelineAll = false;
+
+function makeTimeline() {
+  const enc = { ...encounter(), chainCount: 1 };
+  const until = Math.min(enc.duration, 60);
+  const { result, log } = simulateLog(simProfile(), enc, 7);
+  timeline = { log: log.filter((e) => e.t <= until + 1e-9), dps: result.dps, until };
+}
+
+const ts = (t: number) => t.toFixed(1).replace('.', ',');
+
+function renderTimeline() {
+  const box = document.getElementById('timeline');
+  if (!box) return;
+  if (!timeline) { box.innerHTML = ''; return; }
+  const rows: string[] = [];
+  const log = timeline.log;
+  let busyUntil = 0; // GCD oder Zauber
+  let castUntil = 0;
+  let lastCastT = 0;
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i];
+    if (e.type === 'mob') { rows.push(`<tr class="mob"><td>${ts(e.t)}</td><td colspan="4">${esc(e.name)}</td></tr>`); continue; }
+    if (e.type === 'cast') {
+      // Pause vor dieser Aktion: GCD/Zauber oder alles auf Abklingzeit
+      const gap = e.t - lastCastT;
+      if (rows.length > 1 && gap > 0.05) {
+        const why = castUntil >= e.t - 0.05 ? 'Zauber wird gewirkt' : busyUntil >= e.t - 0.05 ? 'globale Abklingzeit' : 'nichts bereit, nur Nahkampf';
+        rows.push(`<tr class="gap"><td></td><td colspan="4">${ts(gap)} s warten (${why})</td></tr>`);
+      }
+      // Ergebnisse direkt nach dem Cast zum selben Zeitpunkt
+      const res: string[] = [];
+      let j = i + 1;
+      for (; j < log.length && (log[j].fromCast || (e.name === 'pullBolt' && log[j].name === 'Lightning Bolt (Pull)')); j++) {
+        const h = log[j];
+        if (h.type === 'miss') res.push(`${esc(h.name)}: verfehlt`);
+        else if (h.amount !== undefined) res.push(`${esc(h.name)} ${Math.round(h.amount)}${h.crit ? ' Krit' : ''}`);
+      }
+      const label = e.name === 'manaPotion' ? `Manatrank (+${Math.round(e.amount ?? 0)} Mana)` : ABILITY_LABEL[e.name] ?? e.name;
+      const cd = e.cdUntil && e.cdUntil > e.t + 1.6 ? `wieder bereit bei ${ts(e.cdUntil)} s` : '';
+      rows.push(`<tr class="cast"><td>${ts(e.t)}</td><td><b>${esc(label)}</b></td><td>${res.join('<br>')}</td><td class="num">${Math.round(e.mana)}</td><td class="hint">${cd}</td></tr>`);
+      if (e.name !== 'manaPotion') { busyUntil = Math.max(busyUntil, e.gcdUntil ?? e.t, e.castEnd ?? e.t); castUntil = Math.max(castUntil, e.castEnd ?? 0); lastCastT = e.t; }
+      i = j - 1;
+      continue;
+    }
+    if (timelineAll) {
+      rows.push(`<tr class="hitrow"><td>${ts(e.t)}</td><td>${esc(e.name)}</td><td>${e.type === 'miss' ? 'verfehlt' : `${Math.round(e.amount ?? 0)}${e.crit ? ' Krit' : ''}`}</td><td class="num">${Math.round(e.mana)}</td><td></td></tr>`);
+    }
+  }
+  box.innerHTML = `<p class="hint">Ein einzelner simulierter Kampf, die ersten ${ts(timeline.until)} s (${fmt(timeline.dps, 1)} DPS in diesem Durchlauf). Zufall wie im echten Spiel, deshalb sieht jeder Durchlauf etwas anders aus.</p>
+    <label class="c"><input type="checkbox" id="tl-all" ${timelineAll ? 'checked' : ''}><span>Auch Nahkampfschläge, Windfury und Procs zeigen</span></label>
+    <div class="scroll tl"><table class="tl"><thead><tr><th>Zeit</th><th>Aktion</th><th>Ergebnis</th><th class="num">Mana</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ Darstellung: Eingaben
@@ -357,6 +428,10 @@ function tabKampf(): string {
     </div>
     ${chk('enc-behind', 'Hinter dem Gegner (kein Parieren)', s.behind)}
     ${chk('enc-attacks', 'Gegner greift dich an (Lightning Shield)', s.attacksYou)}
+    <div class="row">
+      ${sel('enc-creature', 'Gegnertyp', [['', 'egal / gemischt'], ['humanoid', 'Humanoid'], ['beast', 'Wildtier'], ['undead', 'Untot'], ['demon', 'Dämon'], ['elemental', 'Elementar'], ['dragonkin', 'Drachkin'], ['giant', 'Riese'], ['mechanical', 'Mechanisch']], s.creature ?? '')}
+    </div>
+    ${s.preset === 'raidboss' ? '' : chk('enc-forest', 'Kampf in Wald- oder Graslandgebiet (Forever-Items mit dreifachem Effekt)', !!s.forest)}
     ${sel('acc', 'Genauigkeit', [['0.5', 'Schnell'], ['1', 'Normal'], ['3', 'Genau'], [String(MAX_ACC), 'Maximal: bis ±0,05 % Fehler']], String(state.accuracy))}
     <p class="hint">Maximal rechnet so lange, bis die DPS auf ±0,05 % und jedes Stat Weight auf ±0,05 AP (oder 1 %) genau sind. Das dauert Sekunden bis etwa eine Minute; der Fortschritt steht oben.</p>`;
 }
@@ -382,16 +457,41 @@ function talentPoints() {
   return { used, avail };
 }
 
+const TREES: Record<string, string> = { elemental: 'Elementar', enhancement: 'Verstärkung', restoration: 'Wiederherstellung' };
+let talentTree = 'enhancement';
+
+function treePoints(tree: string): number {
+  return Object.entries(state.profile.talents).reduce((a, [id, v]) => a + (TALENTS[id]?.tree === tree ? v : 0), 0);
+}
+
 function tabTalente(): string {
-  const trees: Record<string, string> = { elemental: 'Elementar', enhancement: 'Verstärkung', restoration: 'Wiederherstellung' };
   const { used, avail } = talentPoints();
+  const inTree = treePoints(talentTree);
+  const nodes = Object.entries(TALENTS).filter(([id, t]) => t.tree === talentTree && TALENT_LAYOUT[id]);
+  const cells = nodes.map(([id, t]) => {
+    const L = TALENT_LAYOUT[id];
+    const r = state.profile.talents[id] ?? 0;
+    const cls = r === 0 ? 'zero' : r >= t.maxRank ? 'max' : 'part';
+    const locked = r === 0 && inTree < (L.row - 1) * 5 ? ' locked' : '';
+    const tip = `${t.name} ${r}/${t.maxRank}\nLinksklick +1, Rechtsklick −1${t.meta.quelle ? `\n${t.meta.quelle}` : ''}`;
+    return `<button class="tnode ${cls}${locked}" data-tal="${id}" style="grid-row:${L.row};grid-column:${L.col}" title="${esc(tip)}">${iconByName(L.icon, 40)}<b>${r}/${t.maxRank}</b></button>`;
+  }).join('');
+  const list = nodes.filter(([id]) => (state.profile.talents[id] ?? 0) > 0)
+    .map(([id, t]) => `<li><span>${esc(t.name)}</span><b>${state.profile.talents[id]}/${t.maxRank}</b></li>`).join('');
   return `
     <p class="tp" id="tp">${used} von ${avail} Punkten vergeben</p>
+    <div class="ttabs">${Object.entries(TREES).map(([tree, name]) => `<button data-tree="${tree}" class="${tree === talentTree ? 'on' : ''}">${name} (${treePoints(tree)})</button>`).join('')}</div>
+    <div class="tree">${cells}</div>
+    <ul class="tlist">${list || '<li class="hint">Keine Punkte in diesem Baum</li>'}</ul>
     ${num('p-bonus', 'Bonus-Talentpunkte (Legacy)', p0(state.profile.bonusTalentPoints), 'min="0" max="20"')}
-    ${Object.entries(trees).map(([tree, name]) => `<h4>${name}</h4><div class="talents">${Object.entries(TALENTS).filter(([, t]) => t.tree === tree).map(([id, t]) => `
-      <label class="tal ${(state.profile.talents[id] ?? 0) > 0 ? 'on' : ''}"><span>${esc(t.name)}</span>
-        <span class="in"><input type="number" data-talent="${id}" min="0" max="${t.maxRank}" value="${state.profile.talents[id] ?? 0}"><em>/ ${t.maxRank}</em></span></label>`).join('')}</div>`).join('')}
-    <p class="hint">Nur Talente, die den Schaden beeinflussen oder vom Sim erkannt werden.</p>`;
+    <p class="hint">Linksklick setzt einen Punkt, Rechtsklick nimmt ihn zurück. Gezeigt werden die Talente, die den Schaden beeinflussen. Die Anordnung folgt Classic, weil Forever seine Baum-Positionen nicht veröffentlicht.</p>`;
+}
+
+function setTalent(id: string, delta: number) {
+  const t = TALENTS[id];
+  const v = Math.max(0, Math.min(t.maxRank, (state.profile.talents[id] ?? 0) + delta));
+  if (v > 0) state.profile.talents[id] = v; else delete state.profile.talents[id];
+  changed({ controls: true });
 }
 const p0 = (x: number | undefined) => x ?? 0;
 
@@ -422,9 +522,10 @@ function tabGear(): string {
     <div class="scroll"><table class="gear"><tbody>${GEAR_SLOTS.map((slot) => {
       const cur = state.equipped[slot];
       const opts = itemOptions(slot);
-      return `<tr><th>${SLOT_LABELS[slot]}</th><td>
-        <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select>
-        <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
+      const ic = cur?.itemId ? `<a href="${wowheadItem(cur.itemId)}" target="_blank" rel="noopener" title="Auf Wowhead öffnen">${iconByItem(cur.itemId, 22)}</a>` : '';
+      return `<tr><th>${SLOT_LABELS[slot]}</th><td><div class="gsel">${ic}
+        <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select></div>
+        <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur && (cur.procs?.length || cur.uses?.length || cur.weapon?.procs?.length) ? ` · <span class="ok" title="${esc([...(cur.weapon?.procs ?? []), ...(cur.procs ?? []), ...(cur.uses ?? [])].map((x) => x.text).join('\n'))}">Effekt simuliert</span>` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>
     ${num('p-ppm', 'Waffen-Procs pro Minute („Chance on hit“)', state.profile.weaponProcPpm ?? 1, 'min="0" max="10" step="0.1"')}
     <p class="hint">Forever nennt keine Proc-Raten. 1,0 pro Minute ist die übliche Classic-Annahme. Schaden-Procs (Blutung, Schattenblitz, Gift) werden simuliert, Heilung und Debuffs nicht.</p>
@@ -436,31 +537,54 @@ function tabGear(): string {
     <div class="row3">${(['str', 'agi', 'int', 'spi', 'ap', 'crit', 'hit', 'spellPower', 'mp5'] as (keyof Stats)[]).map((k) => num(`x-${k}`, STAT_LABEL[k]?.replace(' 1 %', ' %') ?? k, state.extra[k] ?? 0, 'step="1"')).join('')}</div>`;
 }
 
+const BUFF_STAT_SHORT: Partial<Record<keyof Stats, string>> = {
+  str: 'Str', agi: 'Agi', sta: 'Sta', int: 'Int', spi: 'Spi', ap: 'AP', crit: '% Krit', spellCrit: '% Zauberkrit', mp5: 'mp5', spellPower: 'SP',
+};
+function buffStatsText(d: BuffDef): string {
+  return Object.entries(d.stats ?? {}).map(([k, v]) => `+${v}${(BUFF_STAT_SHORT[k as keyof Stats] ?? k).startsWith('%') ? '' : ' '}${BUFF_STAT_SHORT[k as keyof Stats] ?? k}`).join(', ');
+}
+
 function tabBuffs(): string {
   const cats = Object.keys(BUFF_CATEGORY_LABELS) as BuffCategory[];
-  const all: [string, BuffDef, 'buffs' | 'consumables'][] = [
-    ...Object.entries(BUFFS).map(([k, d]) => [k, d, 'buffs'] as [string, BuffDef, 'buffs']),
-    ...Object.entries(CONSUMABLES).map(([k, d]) => [k, d, 'consumables'] as [string, BuffDef, 'consumables']),
-  ];
+  const lvl = state.profile.level;
+  const raid = state.enc.preset === 'raidboss';
+  // Gerankte Buffs nur einmal (Präfix), der Rang ergibt sich aus dem Level
+  const rankedSeen = new Set<string>();
+  const all: [string, BuffDef, 'buffs' | 'consumables'][] = [];
+  for (const [k, d] of Object.entries(BUFFS)) {
+    const key = rankedKey(k);
+    if (key) { if (rankedSeen.has(key)) continue; rankedSeen.add(key); all.push([key, d, 'buffs']); }
+    else all.push([k, d, 'buffs']);
+  }
+  for (const [k, d] of Object.entries(CONSUMABLES)) all.push([k, d, 'consumables']);
   const active = new Set([...state.profile.buffs, ...state.profile.consumables]);
   return cats.map((cat) => {
     const groups = new Map<string, [string, BuffDef, 'buffs' | 'consumables'][]>();
     for (const e of all.filter(([, d]) => d.cat === cat)) {
-      const g = e[1].group ?? e[0];
+      const g = e[2] === 'buffs' ? e[0] : e[1].group ?? e[0];
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g)!.push(e);
     }
-    return `<h4>${BUFF_CATEGORY_LABELS[cat]}</h4><div class="buffs">${[...groups.entries()].map(([g, list]) => {
+    const head = cat === 'welt'
+      ? `<h4>${BUFF_CATEGORY_LABELS[cat]} <small class="${raid ? 'warn' : 'hint'}">${raid ? 'wirken im Raid nicht, werden ignoriert' : 'nur in der Welt und in Dungeons, nicht im Raid'}</small></h4>`
+      : `<h4>${BUFF_CATEGORY_LABELS[cat]}</h4>`;
+    return `${head}<div class="buffs">${[...groups.entries()].map(([g, list]) => {
       if (list.length === 1) {
         const [id, d, where] = list[0];
-        return `<label class="c"><input type="checkbox" data-buff="${id}" data-where="${where}" ${active.has(id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`;
+        if (RANKED_BUFFS[id]) {
+          const r = resolveBuff(id, lvl);
+          const rank = /R(\d+)$/.exec(r.def!.name)?.[1];
+          const info = r.tooLow ? `erst ab Level ${r.def!.minLevel}` : `Level ${lvl}: Rang ${rank}${buffStatsText(r.def!) ? `, ${buffStatsText(r.def!)}` : ''}`;
+          return `<label class="c"><input type="checkbox" data-buff="${id}" data-where="buffs" ${active.has(id) ? 'checked' : ''}><span>${esc(rankedName(id))} <small class="${r.tooLow ? 'warn' : 'hint'}">${esc(info)}</small></span></label>`;
+        }
+        return `<label class="c${raid && d.cat === 'welt' ? ' off' : ''}"><input type="checkbox" data-buff="${id}" data-where="${where}" ${active.has(id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`;
       }
       const cur = list.find(([id]) => active.has(id))?.[0] ?? '';
       const title = g === 'food' ? 'Essen' : list[0][1].name.replace(/ R\d+$/, '').replace(/ \(.*$/, '');
       return `<label class="f"><span>${esc(title)}</span><select data-group="${g}" data-where="${list[0][2]}">
-        <option value="">keins</option>${list.map(([id, d]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(d.name)}${d.minLevel > 1 ? ` · ab ${d.minLevel}` : ''}</option>`).join('')}</select></label>`;
+        <option value="">keins</option>${list.map(([id, d]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(d.name)}${d.minLevel > lvl ? ` · erst ab ${d.minLevel}` : ''}</option>`).join('')}</select></label>`;
     }).join('')}</div>`;
-  }).join('') + '<p class="hint">Gruppen- und Raidbuffs haben das Lernlevel des Zaubernden. Werte sind Classic-Werte, solange Forever-Tooltips fehlen.</p>';
+  }).join('') + '<p class="hint">Buffs mit Rängen nehmen automatisch den höchsten Rang, den es auf deinem Level gibt. Werte sind Classic-Werte, solange Forever-Tooltips fehlen.</p>';
 }
 
 const UP_SLOT: Record<string, string> = {
@@ -473,9 +597,10 @@ function upItem(u: UpgradeSuggestion, dpsPerAp: number): string {
   const where = u.where.slice(0, 3).map((w) => `${esc(w.instance)} · ${esc(w.from)}${w.chance ? ` (${fmt(w.chance, w.chance < 1 ? 1 : 0)} %)` : ''}${w.minLevel > state.profile.level ? ` · ab Level ${w.minLevel}` : ''}`).join('<br>');
   const dps = dpsPerAp > 0 ? ` ≈ +${fmt(u.gain * dpsPerAp, 1)} DPS` : '';
   const owned = [...state.bagItems, ...Object.values(state.equipped)].find((x) => x && x.name === u.name);
-  return `<div class="up"><p><b class="q${u.quality}">${esc(u.name)}</b>${owned ? ` <span class="own">hast du schon (${owned.where === 'bank' ? 'Bank' : 'Tasche'})</span>` : ''} <span class="gain">+${fmt(u.gain, 0)} AP${dps}</span></p>
+  const name = u.id ? `<a class="q${u.quality}" href="${wowheadItem(u.id)}" target="_blank" rel="noopener"><b>${esc(u.name)}</b></a>` : `<b class="q${u.quality}">${esc(u.name)}</b>`;
+  return `<div class="up">${u.id ? `<a href="${wowheadItem(u.id)}" target="_blank" rel="noopener" class="upic">${iconByItem(u.id, 36)}</a>` : iconByItem(undefined, 36)}<div><p>${name}${owned ? ` <span class="own">hast du schon (${owned.where === 'bank' ? 'Bank' : 'Tasche'})</span>` : ''} <span class="gain">+${fmt(u.gain, 0)} AP${dps}</span></p>
     <p class="src">${where}</p>
-    <p class="hint">${esc(statLine(u.stats))}${u.weapon ? ` · ${u.weapon.min}-${u.weapon.max} / ${fmt(u.weapon.speed, 2)}` : ''}${u.reqLevel ? ` · benötigt Level ${u.reqLevel}` : ''}${u.notes.length ? `<br>${u.notes.map(esc).join('<br>')}` : ''}</p></div>`;
+    <p class="hint">${esc(statLine(u.stats))}${u.weapon ? ` · ${u.weapon.min}-${u.weapon.max} / ${fmt(u.weapon.speed, 2)}` : ''}${u.reqLevel ? ` · benötigt Level ${u.reqLevel}` : ''}${u.notes.length ? `<br>${u.notes.map(esc).join('<br>')}` : ''}</p></div></div>`;
 }
 
 function tabDungeon(): string {
@@ -484,7 +609,7 @@ function tabDungeon(): string {
   const res = busy.up
     ? `<p class="busy" id="busy-up">${esc(busy.up)}</p>`
     : r ? (r.slots.filter((x) => x.upgrades.length).map((x) => `<h4>${UP_SLOT[x.slot] ?? x.slot} <small class="hint">jetzt: ${x.current.map((c) => esc(c.name)).join(', ')}</small></h4>${x.upgrades.map((it) => upItem(it, r.dpsPerAp)).join('')}`).join('')
-      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil Tempo in den Weights nicht steckt. Procs und Benutzen-Effekte zählen nicht.</p>`
+      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil Tempo in den Weights nicht steckt. Procs (mit der Proc-Rate aus dem Reiter Gear) und Benutzen-Effekte (gemittelt über die Abklingzeit) sind eingerechnet.</p>`
     : '';
   return `
     <p class="hint">Sucht in allen Dungeons (Bosse, Trash, Quests) Items, die besser sind als dein angelegtes Gear. Bewertet wird für das Szenario im Reiter „Kampf“.</p>
@@ -527,6 +652,7 @@ function changed(opts: { controls?: boolean } = {}) {
   if (opts.controls) renderControls();
   weights = undefined;
   rotations = undefined;
+  timeline = undefined;
   gearRes = undefined;
   upRes = undefined;
   renderResults();
@@ -553,6 +679,8 @@ function onInput(e: Event) {
   if (id === 'enc-armor') { s.armor = numVal(el); return changed(); }
   if (id === 'enc-behind') { s.behind = el.checked; return changed(); }
   if (id === 'enc-attacks') { s.attacksYou = el.checked; return changed(); }
+  if (id === 'enc-creature') { s.creature = el.value as CreatureType | ''; return changed(); }
+  if (id === 'enc-forest') { s.forest = el.checked; return changed(); }
   if (id === 'acc') { state.accuracy = Number(el.value); return changed(); }
   if (id === 'p-level') { p.level = Math.min(60, Math.max(1, Math.round(numVal(el) ?? p.level))); return changed({ controls: true }); }
   if (id === 'p-race') { p.race = el.value as Race; return changed(); }
@@ -608,6 +736,15 @@ function onClick(e: Event) {
   const el = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
   if (!el) return;
   if (el.dataset.tab) { state.tab = el.dataset.tab; save(); renderControls(); return; }
+  if (el.dataset.copy) {
+    const ta = document.getElementById(el.dataset.copy) as HTMLTextAreaElement;
+    const done = () => { el.textContent = 'Kopiert'; setTimeout(() => { el.textContent = 'Kopieren'; }, 1500); };
+    const fallback = () => { ta.select(); try { document.execCommand('copy'); done(); } catch { el.textContent = 'Strg+C drücken'; } };
+    if (navigator.clipboard) navigator.clipboard.writeText(ta.value).then(done, fallback); else fallback();
+    return;
+  }
+  if (el.dataset.tree) { talentTree = el.dataset.tree; renderControls(); return; }
+  if (el.dataset.tal) { setTalent(el.dataset.tal, (e as MouseEvent).shiftKey ? -1 : 1); return; }
   const enc = encounter();
   const iter = iterations(enc);
   switch (el.id) {
@@ -615,6 +752,8 @@ function onClick(e: Event) {
       return void heavy<typeof weights>('weights', { type: 'weights', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)), max: isMax() }, (r) => { weights = r; });
     case 'rotation-go':
       return void heavy<RotationCandidate[]>('rotation', { type: 'rotation', profile: simProfile(), enc, iter, max: isMax() }, (r) => { rotations = r; });
+    case 'timeline-go':
+      makeTimeline(); renderTimeline(); return;
     case 'rotation-reset':
       delete state.profile.rotation; return changed();
     case 'gear-opt': {
@@ -669,15 +808,25 @@ function start() {
   const panel = $('#controls');
   panel.addEventListener('change', onInput);
   document.addEventListener('click', onClick);
+  document.addEventListener('change', (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.id === 'tl-all') { timelineAll = el.checked; renderTimeline(); }
+  });
+  panel.addEventListener('contextmenu', (e) => {
+    const b = (e.target as HTMLElement).closest('button[data-tal]') as HTMLButtonElement | null;
+    if (!b) return;
+    e.preventDefault();
+    setTalent(b.dataset.tal!, -1);
+  });
   // Alte Zustände ohne neue Felder reparieren
   state.extra ??= {};
   state.bagItems ??= [];
   state.tab ??= 'kampf';
   // Ältere gespeicherte Items: Waffen-Procs aus dem Tooltip nachtragen
-  for (const it of [...Object.values(state.equipped), ...state.bagItems]) {
-    if (it?.weapon && it.tooltip) { const procs = parseProcs(it.tooltip); if (procs.length) it.weapon.procs = procs; }
-  }
+  for (const it of [...Object.values(state.equipped), ...state.bagItems]) if (it) refreshItem(it);
   state.up ??= { lookahead: 0, minQuality: 2, includeRaids: false, includeClassic: true };
+  // Gespeicherte Rang-IDs (strengthOfEarth3) auf den Buff ohne Rang umstellen
+  state.profile.buffs = [...new Set(state.profile.buffs.map((id) => rankedKey(id) ?? id))];
   if (!(state as { accV?: number }).accV) { state.accuracy = MAX_ACC; (state as { accV?: number }).accV = 2; save(); }
   for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;
   renderControls();

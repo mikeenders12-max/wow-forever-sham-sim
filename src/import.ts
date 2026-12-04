@@ -39,7 +39,7 @@ export function parseProcs(lines: string[] | undefined): WeaponProc[] {
   const out: WeaponProc[] = [];
   for (const raw of lines ?? []) {
     const text = raw.trim();
-    const m0 = text.match(/^Chance on hit:\s*(.*)$/i);
+    const m0 = text.match(/^(?:Equip:\s*)?Chance on (?:melee )?hit:?\s*(?:to\s+)?(.*)$/i);
     if (!m0) continue;
     const t = m0[1];
     // Heilung, Debuffs, Stuns usw. sind kein Schaden

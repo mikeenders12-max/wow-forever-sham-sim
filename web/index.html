@@ -3,6 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+/*__ICONS__*/
 /* VOICE work: a precise tool for one player, dense and calm
    IDEA a character sheet beside a combat meter, in the Shaman's own class blue with lightning-yellow highlights
    PICTURE the live DPS figure with the damage-by-source meter bars, recomputed on every change
@@ -52,9 +53,23 @@ button:disabled{opacity:.5;cursor:wait}
 button.ghost{background:none;color:var(--blue);border:1px solid var(--blue)}
 .hint{color:var(--mute);font-size:13px;margin:6px 0 10px}
 code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
-.talents{display:grid;gap:4px}
-.tal{display:grid;grid-template-columns:minmax(0,1fr) 110px;align-items:center;gap:8px;padding:3px 0}
-.tal.on>span:first-child{font-weight:600}
+.ic{display:inline-block;background-image:var(--icons);background-repeat:no-repeat;border-radius:4px;flex:none;vertical-align:middle;background-color:var(--line)}
+.ic.none{background-image:none}
+.ttabs{display:flex;gap:4px;margin:8px 0}
+.ttabs button{flex:1;padding:6px 4px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
+.ttabs button.on{background:var(--band);color:var(--bandink);border-color:var(--band)}
+.tree{display:grid;grid-template-columns:repeat(4,52px);grid-auto-rows:56px;gap:6px 14px;justify-content:center;padding:12px;border-radius:8px;background:linear-gradient(light-dark(#e8eef6,#0d1626),light-dark(#f6f8fb,#14203a));border:1px solid var(--line)}
+.tnode{position:relative;width:44px;height:44px;padding:0;border:2px solid #6b7686;border-radius:6px;background:#000;cursor:pointer;margin:2px 4px}
+.tnode .ic{width:40px;height:40px;border-radius:3px}
+.tnode.zero .ic{filter:grayscale(1) brightness(.6)}
+.tnode.part{border-color:#3fbf3f}
+.tnode.max{border-color:var(--goldfill)}
+.tnode.locked{opacity:.55}
+.tnode b{position:absolute;right:-8px;bottom:-8px;min-width:26px;padding:0 3px;font:600 11px/16px Inter,sans-serif;border-radius:4px;background:#0b0f16;color:#3fbf3f;border:1px solid #333}
+.tnode.max b{color:var(--goldfill)}
+.tnode.zero b{color:#aab}
+.tlist{margin:8px 0 0;padding:0;list-style:none;font-size:13px;columns:2;column-gap:16px}
+.tlist li{display:flex;justify-content:space-between;gap:6px}
 .tp{font:600 20px "Barlow Condensed",sans-serif;margin:0 0 10px}
 .tp.over{color:var(--warn)}
 .ranks{display:flex;flex-wrap:wrap;gap:6px}
@@ -69,13 +84,31 @@ table.gear th{width:96px;font-weight:500;color:var(--mute);font-size:13px}
 table.gear td{padding:6px 0}
 table.gear small{display:block;color:var(--mute);font-size:12.5px;margin-top:3px}
 .warn{color:var(--warn)}
+.copy textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px;resize:vertical}
+.copybtn{margin:2px 0 10px}
+.tlh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 0 6px;font-size:16px}
+table.tl{width:100%;border-collapse:collapse;font-size:13px}
+table.tl td,table.tl th{padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+table.tl td.num,table.tl th.num{text-align:right}
+table.tl tr.gap td{color:var(--mute);font-style:italic;border-bottom:none;padding-top:0;padding-bottom:0}
+table.tl tr.mob td{font-weight:600;background:var(--surface)}
+table.tl tr.hitrow td{color:var(--mute)}
+div.tl{max-height:520px;overflow:auto}
+span.ok{color:light-dark(#1a7a00,#5bd35b)}
+label.off span{opacity:.5;text-decoration:line-through}
 .opt{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
 .opt .hint{margin:0}
 .gearres{background:var(--bg);border:1px solid var(--gold);border-radius:8px;padding:10px 12px;margin-bottom:14px}
 .gearres p{margin:2px 0}
 .chg span{display:inline-block;min-width:88px;color:var(--mute);font-size:13px}
 .busy{color:var(--blue);font-weight:600}
-.up{border-bottom:1px solid var(--line);padding:6px 0}
+.up{border-bottom:1px solid var(--line);padding:6px 0;display:flex;gap:10px;align-items:flex-start}
+.up>div{min-width:0;flex:1}
+.up a{text-decoration:none}
+.up a:hover b{text-decoration:underline}
+.upic{flex:none;margin-top:2px}
+.gsel{display:flex;gap:6px;align-items:center}
+.gsel select{flex:1;min-width:0}
 .up p{margin:2px 0}
 .up .src{font-size:13.5px}
 .gain{font:600 17px "Barlow Condensed",sans-serif;color:var(--gold);white-space:nowrap}
@@ -183,6 +216,8 @@ footer{color:var(--mute);font-size:13px;padding-bottom:32px}
       <p class="hint">Aktuelle Priorität, von oben nach unten <span id="rotation-custom" hidden>(eigene Rotation · <button class="ghost" id="rotation-reset">Standard</button>)</span></p>
       <ol id="rotation-now"></ol>
       <div id="rotations"></div>
+      <h3 class="tlh">Kampfablauf <button class="ghost" id="timeline-go">Kampf simulieren und zeigen</button></h3>
+      <div id="timeline"></div>
     </section>
 
     <footer>Werte mit Forever-Tooltips aus deinem Export geprüft, wo möglich; der Rest sind Classic-Werte oder Schätzungen. Gerechnet wird lokal in deinem Browser.</footer>
