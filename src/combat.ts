@@ -28,6 +28,8 @@ export function attackTable(opts: {
   targetLevel: number;
   hitPct: number;
   critPct: number;
+  /** Krit aus Grundwert und Beweglichkeit; der Rest (Talente, Items, Buffs) ist „Aura-Krit“ */
+  critBasePct?: number;
   expertise: number;
   behind: boolean;
   white: boolean;
@@ -42,12 +44,16 @@ export function attackTable(opts: {
   const hit = Math.max(0, opts.hitPct / 100 - (d > 10 ? 0.01 : 0));
   const miss = clamp(baseMiss - hit, 0, 1);
   const dodge = clamp(0.05 + d * 0.001 - expRed, 0, 1);
-  const parry = opts.behind ? 0 : clamp(0.05 + d * 0.001 - expRed, 0, 1);
+  // Parry ab mehr als 10 Skill Unterschied 0,6 % je Punkt (Boss +3: 14 %), wie in wowsims/forever
+  const parry = opts.behind ? 0 : clamp((d > 10 ? 0.05 + d * 0.006 : 0.05 + d * 0.001) - expRed, 0, 1);
   const glance = opts.white ? clamp(0.10 + d * 0.02, 0, 0.4) : 0;
   const glanceLow = clamp(1.3 - 0.05 * d, 0.01, 0.91);
   const glanceHigh = clamp(1.2 - 0.03 * d, 0.2, 0.99);
   const glanceFactor = (glanceLow + glanceHigh) / 2;
-  const critSupp = d > 0 ? d * 0.002 : 0;
+  // Krit-Unterdrückung: 0,2 % je Skillpunkt, ab 3 Level Unterschied zusätzlich bis zu 1,8 % vom Aura-Krit
+  // (wowsims/forever, EV-0090: gegen +1/+2 keine Aura-Unterdrückung)
+  const auraCrit = Math.max(0, opts.critPct - (opts.critBasePct ?? opts.critPct));
+  const critSupp = (d > 0 ? d * 0.002 : 0) + (opts.targetLevel - opts.attackerLevel >= 3 ? Math.min(auraCrit, 1.8) / 100 : 0);
   const crit = clamp(opts.critPct / 100 - critSupp, 0, 1);
   return { miss, dodge, parry, glance, crit, glanceFactor };
 }

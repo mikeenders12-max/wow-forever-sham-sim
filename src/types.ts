@@ -54,8 +54,14 @@ export interface WeaponProc {
   /** DoT: Dauer und Tick-Abstand in s */
   duration?: number;
   interval?: number;
-  /** Eigene Rate (Procs/min), z. B. Benutzen-Schaden alle N s; sonst die Waffen-Proc-Rate */
+  /** Eigene Rate (Procs/min): Benutzen-Schaden alle N s oder bekannte Item-Rate; sonst die eingestellte Waffen-Proc-Rate */
   ppm?: number;
+  /** Feste Chance pro Treffer (0..1), falls das Item so auslöst */
+  chance?: number;
+  /** Benutzen-Effekt (kein Treffer-Proc) */
+  use?: boolean;
+  /** Herkunft der Rate */
+  rateSource?: string;
 }
 
 export interface Weapon {

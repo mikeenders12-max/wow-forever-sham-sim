@@ -103,13 +103,13 @@ export function parseUseDamage(lines: string[] | undefined): WeaponProc[] {
     if (dot && lasts) {
       const iv = Number(dot[3]); const dur = Number(lasts[1]);
       const total = Number(dot[1]) * Math.floor(dur / iv);
-      out.push({ text, kind: 'dot', school: (dot[2]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: total, max: total, duration: dur, interval: iv, ppm: 60 / cd });
+      out.push({ text, kind: 'dot', school: (dot[2]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: total, max: total, duration: dur, interval: iv, ppm: 60 / cd, use: true });
       return;
     }
     const m = text.match(SCHOOL_RE);
     if (!m) return;
     const lo = Number(m[1]);
-    out.push({ text, kind: 'direct', school: (m[3]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: lo, max: m[2] ? Number(m[2]) : lo, ppm: 60 / cd });
+    out.push({ text, kind: 'direct', school: (m[3]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: lo, max: m[2] ? Number(m[2]) : lo, ppm: 60 / cd, use: true });
   });
   return out;
 }
@@ -165,7 +165,7 @@ export function parseCostReduction(lines: string[] | undefined): { text: string;
 }
 
 /** „Chance on hit: Increases your attack speed by 15% for 10 sec.“ / „… Attack Power by 102 and melee attack speed by 6% for 15 sec.“ */
-export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number }
+export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number; ppm?: number; chance?: number; use?: boolean; rateSource?: string }
 
 export function parseProcBuffs(lines: string[] | undefined): ProcBuff[] {
   const out: ProcBuff[] = [];
@@ -192,10 +192,11 @@ export function parseProcBuffs(lines: string[] | undefined): ProcBuff[] {
 }
 
 /** Mittlere Laufzeit eines Proc-Buffs bei `ppm` Procs pro Minute (Erneuern verlängert): 1 - e^(-ppm·Dauer/60). */
-export function procBuffAverage(buffs: ProcBuff[], ppm: number): Partial<Stats> {
+export function procBuffAverage(buffs: ProcBuff[], ppm: number, weaponSpeed = 3): Partial<Stats> {
   const out: Partial<Stats> = {};
   for (const b of buffs) {
-    const up = 1 - Math.exp((-ppm * b.duration) / 60);
+    const rate = b.ppm ?? (b.chance !== undefined ? (b.chance * 60) / weaponSpeed : ppm);
+    const up = 1 - Math.exp((-rate * b.duration) / 60);
     for (const [k, v] of Object.entries(b.stats) as [keyof Stats, number][]) out[k] = (out[k] ?? 0) + v * up;
   }
   return out;

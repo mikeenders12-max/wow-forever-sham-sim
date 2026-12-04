@@ -2,6 +2,7 @@
  * Wandelt den JSON-Text aus dem Addon (/enhexport) in ein Sim-Profil um.
  * Exportiere am besten ohne Buffs, Elixiere und Imbue, dann ist „Gear = Gesamt − Grundwert“ exakt.
  */
+import { applyItemRate } from './data/procRates.ts';
 import { COMBAT_CONSTANTS, TALENTS } from './data/shaman.ts';
 import { GEAR_SLOTS, gearStats, parseItem, type Equipped, type GearItem, type GearSlot } from './gear.ts';
 import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponProc, WeaponType } from './types.ts';
@@ -226,6 +227,8 @@ export function importExport(json: string): ImportResult {
   }
 
   const weapon = parseWeaponTooltip(d.gear?.mainHand?.tooltip);
+  // Bekannte Proc-Rate der Waffe (wowsims/forever, gemessen) statt der Standard-Rate
+  if (weapon?.procs) applyItemRate(weapon.procs, d.gear?.mainHand?.link?.match(/(?:item:)?(\d+)/)?.[1], weapon.speed);
   if (!weapon) warnings.push('Waffe konnte nicht aus dem Tooltip gelesen werden, bitte im Profil eintragen');
 
   return {

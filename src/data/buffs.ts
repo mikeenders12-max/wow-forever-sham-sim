@@ -162,11 +162,11 @@ export const CONSUMABLES: Record<string, BuffDef> = {
 
 /** Windfury Totem als Gruppenbuff (Forever). Werte aus Classic-Totem-Rängen. */
 export const WINDFURY_TOTEM = {
-  meta: { status: 'bestätigt', quelle: 'Tooltip-Export: 20 %, 1 Extra-Angriff, R1 95 / R2 179 / R3 246 AP; Lernlevel Classic' } as Meta,
+  meta: { status: 'bestätigt', quelle: 'Tooltip-Export: 20 %, 1 Extra-Angriff, R1 95 / R2 179 / R3 246 AP. Kampflogs (wowsims/forever EV-0002): R1 und R2 geben im Spiel KEINE Extra-AP, nur R3' } as Meta,
   procChance: 0.20,
   ranks: [
-    { level: 32, ap: 95 },
-    { level: 42, ap: 179 },
+    { level: 32, ap: 0 },
+    { level: 42, ap: 0 },
     { level: 52, ap: 246 },
   ],
 };

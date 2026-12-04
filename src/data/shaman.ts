@@ -11,9 +11,12 @@ import type { Meta, Race, Stats } from '../types.ts';
 
 /** Klassen-Grundwerte (ohne Rasse) auf Level 1 und 60, dazwischen linear. */
 export const SHAMAN_BASE = {
-  meta: { status: 'geschätzt', quelle: 'Level 60 so kalibriert, dass Troll Level 52 (Export 2026-12-04: Str 77, Agi 48, Sta 82, Int 71, Spi 87) passt' } as Meta,
-  level1: { str: 21, agi: 20, sta: 21, int: 21, spi: 22 },
-  level60: { str: 85, agi: 50, sta: 92, int: 84, spi: 96 },
+  meta: { status: 'bestätigt', quelle: 'Level 52: Troll-Export 2026-12-04 (Str 77, Agi 48, Sta 82, Int 71, Spi 87) minus Troll-Bonus; Level 60: Zwergen-Schamane laut Kampflogs (wowsims/forever EV-0181: 90/48/98/86/99) minus Zwergen-Bonus; Level 1 geschätzt' } as Meta,
+  points: [
+    { level: 1, str: 21, agi: 20, sta: 21, int: 21, spi: 22 },
+    { level: 52, str: 76, agi: 46, sta: 82, int: 75, spi: 86 },
+    { level: 60, str: 88, agi: 52, sta: 95, int: 87, spi: 100 },
+  ],
 };
 
 /** Rassen-Abweichung von den Klassen-Grundwerten. */
@@ -27,8 +30,8 @@ export const RACE_MODS: Record<Race, { meta: Meta; str: number; agi: number; sta
 
 /** Grund-Mana des Schamanen nach Level (Stützpunkte, dazwischen linear). */
 export const BASE_MANA = {
-  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 aus Export (3548 Mana bei 167 Int); übrige Punkte geschätzt' } as Meta,
-  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [60, 1500]] as [number, number][],
+  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 aus Export (3548 Mana bei 167 Int); Level 60 = 1520 laut wowsims/forever; übrige Punkte geschätzt' } as Meta,
+  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [60, 1520]] as [number, number][],
 };
 
 export const COMBAT_CONSTANTS = {
@@ -41,6 +44,8 @@ export const COMBAT_CONSTANTS = {
   /** Expertise: % weniger Dodge/Parry pro Punkt (Annahme nach TBC-Logik) */
   expertisePerPoint: 0.25,
   meleeCritMultiplier: 2.0,
+  /** Normalisiertes Waffentempo (Stormstrike), wie in wowsims/forever */
+  normalizedSpeed: { twoHand: 3.3, oneHand: 2.4, dagger: 1.7 },
   spellCritMultiplier: 1.5,
   /**
    * Waffenbeherrschung ist in Forever Grundfähigkeit, erhöht aber NICHT den Waffenschaden:
@@ -51,10 +56,13 @@ export const COMBAT_CONSTANTS = {
    * Mana-Regeneration pro Sekunde außerhalb der 5-Sekunden-Regel (bestätigt, Level 52):
    *   Spi 143 / Int 167 -> 24,126/s;  ohne Helm Spi 126 / Int 149 -> 22,001/s.
    * Exakt: 0,001 + Spi/8 + 6,25  (= pro 2 s: Spi/4 + 12,5). Int spielt keine Rolle.
-   * Ob der Grundwert 6,25 mit dem Level wächst, ist noch offen.
+   * Der Grundwert 6,25 wächst NICHT mit dem Level (wowsims/forever EV-0253: Level 18-60 gleich).
    */
   regenPerSpirit: 1 / 8,
   regenBase: 6.25 + 0.001,
+  /** Bis 50 Willenskraft gilt Spi/4 pro Sekunde (wowsims/forever EV-0253, Level 10-60 geprüft, gleich für alle Level) */
+  regenSpiritThreshold: 50,
+  regenPerSpiritLow: 1 / 4,
   shockCooldown: 6,
   gcd: 1.5,
   totemGcd: 1.0, // Forever: 1,0 s (Blizzard Class Deep Dive)
@@ -195,7 +203,8 @@ export const WINDFURY_WEAPON = {
   meta: { status: 'bestätigt', quelle: 'Tooltip-Export: R1 145, R2 309, R3 371 AP mit EW 3/3 (+40 %); Lernlevel Classic' } as Meta,
   procChance: 0.20,
   extraAttacks: 2,
-  internalCooldown: 0,
+  /** 1,5 s interne Abklingzeit (Spieldaten 439431 ICDMs 1500, wowsims/forever) */
+  internalCooldown: 1.5,
   ranks: [
     { level: 30, ap: 104 },
     { level: 40, ap: 221 },
@@ -247,7 +256,7 @@ export const TALENTS: Record<string, TalentDef> = {
   flurry: { name: 'Flurry', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 5/5 = +30 % Tempo für 3 Schläge' } },
   stormstrike: { name: 'Stormstrike', tree: 'enhancement', maxRank: 1, requiresTreePoints: 16, meta: { status: 'bestätigt' } },
   improvedStormstrike: { name: 'Improved Stormstrike', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 2/2 = nach SS 15 s lang 50 % Regeneration beim Zaubern; CD-Reset bei eigenem Dodge/Parry (nicht simuliert)' } },
-  maelstromWeapon: { name: 'Maelstrom Weapon', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 1/5 = 32 % (tempoabhängig) pro Treffer, -20 % Zauberzeit/Mana für LB je Stapel; noch nicht simuliert' } },
+  maelstromWeapon: { name: 'Maelstrom Weapon', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 1/5 = 32 % (tempoabhängig) pro Treffer, -20 % Zauberzeit/Mana für LB je Stapel; 5/5 ≈ 10 Procs/min laut wowsims/forever EV-0009' } },
   spiritWeapons: { name: 'Spirit Weapons', tree: 'enhancement', maxRank: 1, requiresTreePoints: 21, meta: { status: 'bestätigt', quelle: 'Parry und Bedrohung, kein DPS' } },
   improvedGhostWolf: { name: 'Improved Ghost Wolf', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'kein DPS' } },
   toughness: { name: 'Toughness', tree: 'enhancement', maxRank: 5, meta: { status: 'forever-quelle', quelle: 'Ausdauer statt Rüstung; kein DPS' } },
@@ -284,8 +293,15 @@ export const TALENT_EFFECTS = {
   tidalFocusHitPerRank: 1,
   mindfulnessPerRank: 0.5 / 3,
   improvedStormstrikeRegen: 0.5,
-  /** Maelstrom Weapon: Export 1/5 mit 3,2er Waffe = 32 % → 6 Procs pro Minute je Rang (Rang-Skalierung geschätzt) */
-  maelstromPpmPerRank: 6,
+  /**
+   * Maelstrom Weapon: Export 1/5 mit 3,2er Waffe = 32 % → 6 Procs/min auf Rang 1.
+   * wowsims/forever EV-0009: 5/5 trifft ~0,59 je Schlag bei 3,4-3,5 s → ~10 Procs/min.
+   * Dazwischen linear (+1 je Rang) angenommen.
+   */
+  maelstromPpmRank1: 6,
+  maelstromPpmPerExtraRank: 1,
+  /** Flurry: höchstens eine Ladung pro 0,5 s (Spieldaten 16257, wowsims/forever EV-0010) */
+  flurryChargeIcd: 0.5,
   maelstromMaxStacks: 5,
   maelstromDuration: 30,
   maelstromReductionPerStack: 0.20,

@@ -13,6 +13,8 @@ export interface CharStats {
   /** Grund-AP (Level + Stärke), Basis für Blood Fury */
   baseAp: number;
   meleeCrit: number; // %
+  /** Anteil aus Grundwert und Beweglichkeit (wird von höheren Gegnern nicht als „Aura-Krit“ unterdrückt) */
+  meleeCritBase: number;
   meleeHit: number; // %
   expertise: number;
   spellPower: number;
@@ -64,12 +66,21 @@ export function intPerSpellCrit(level: number): number {
   return C.intPerSpellCritAt60 * (0.25 + (0.75 * level) / 60);
 }
 
+/** Mana pro Sekunde aus Willenskraft (außerhalb der 5-Sekunden-Regel): bis 50 Wille Spi/4, darüber 6,25 + Spi/8 */
+export function spiritRegen(spi: number): number {
+  return spi <= C.regenSpiritThreshold ? spi * C.regenPerSpiritLow : C.regenBase + spi * C.regenPerSpirit;
+}
+
 export function baseStats(profile: Profile): Pick<Stats, 'str' | 'agi' | 'sta' | 'int' | 'spi'> {
-  const t = (profile.level - 1) / 59;
   const r = RACE_MODS[profile.race];
   const out = { str: 0, agi: 0, sta: 0, int: 0, spi: 0 };
+  const pts = SHAMAN_BASE.points;
+  let i = 0;
+  while (i < pts.length - 2 && profile.level > pts[i + 1].level) i++;
+  const [a, b] = [pts[i], pts[i + 1]];
+  const t = Math.max(0, Math.min(1, (profile.level - a.level) / (b.level - a.level)));
   for (const k of ['str', 'agi', 'sta', 'int', 'spi'] as const) {
-    const fromTable = SHAMAN_BASE.level1[k] + (SHAMAN_BASE.level60[k] - SHAMAN_BASE.level1[k]) * t + r[k];
+    const fromTable = a[k] + (b[k] - a[k]) * t + r[k];
     out[k] = profile.baseStats?.[k] ?? Math.round(fromTable);
   }
   return out;
@@ -227,13 +238,13 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
     stats: {
       level: lvl, str, agi, sta, int, spi,
       ap, baseAp,
-      meleeCrit, meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
+      meleeCrit, meleeCritBase: C.baseMeleeCrit + agi / agiPerCrit(lvl), meleeHit: add.hit + TE.tidalFocusHitPerRank * tal('tidalFocus'), expertise: add.expertise,
       spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
       maxMana, baseMana, mp5: add.mp5,
-      spiritRegen: C.regenBase + spi * C.regenPerSpirit,
+      spiritRegen: spiritRegen(spi),
       weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste,
     },
   };

@@ -84,6 +84,22 @@ Alle Spielwerte stehen in `src/data/`. Jeder Eintrag hat einen Status:
 
 Viele Zahlen sind noch `classic` oder `geschätzt`. Mit dem Addon-Export (Spell-Tooltips) werden sie Stück für Stück ersetzt.
 
+### Abgleich mit wowsims/forever
+
+[wowsims/forever](https://github.com/wowsims/forever) (MIT-Lizenz, Copyright (c) 2022 wowsims team) simuliert
+Forever auf Level 60 mit den Spieldaten von Build 1.60.1.71139 und belegt Mechaniken mit Kampflog-Auswertungen
+(`docs/evidence/EV-*.md`). Übernommen (jeweils mit Quelle im Code):
+
+- Proc-Raten je Item (`src/data/procRates.json`, erzeugt mit `tools/build-proc-rates.ts`), z. B. Gatorbite Axe 1,2/min
+- Windfury Weapon: 1,5 s interne Abklingzeit; Windfury-Treffer setzen den Schwungtimer nicht zurück
+- Windfury Totem Rang 1 und 2 geben im Spiel keine Extra-AP (EV-0002)
+- Flurry: Schläge (auch verfehlte) und Windfury-Weapon-Treffer verbrauchen Ladungen, höchstens eine pro 0,5 s (EV-0010)
+- Maelstrom Weapon: keine Stapel durch Windfury-Totem-Treffer (EV-0009); 5/5 ≈ 10 Procs/min
+- Stormstrike mit normalisiertem Waffentempo (2H 3,3)
+- Mana-Regeneration bis 50 Willenskraft Spi/4 pro Sekunde, Grundwert 6,25 levelunabhängig (EV-0253)
+- Grundwerte Level 60 (EV-0181), Grund-Mana 1520 auf 60
+- Treffertabelle gegen +3: 14 % Parry von vorne, zusätzlich bis 1,8 % Unterdrückung von Aura-Krit
+
 ## Struktur
 
 ```

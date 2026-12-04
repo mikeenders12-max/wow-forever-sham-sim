@@ -224,7 +224,8 @@ local function score(item, W)
   if db().forest then stats(item.forest or {}) end
   if item.wdps then sum = sum + item.wdps * (w.weaponDps or 0) end
   for _, b in ipairs(item.buffs or {}) do
-    local up = 1 - math.exp(-(W.ppm or 1) * b[1] / 60)
+    local bppm = (b[3] and b[3] > 0) and b[3] or (W.ppm or 1)
+    local up = 1 - math.exp(-bppm * b[1] / 60)
     for k, v in pairs(b[2]) do sum = sum + v * up * (w[k] or 0) end
   end
   for _, p in ipairs(item.procs or {}) do

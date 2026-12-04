@@ -4,6 +4,7 @@
  */
 import { handledEffectTexts, parseConditional, parseProcBuffs, procBuffAverage, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
 import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
+import { applyItemRate } from './data/procRates.ts';
 import { simulate } from './sim.ts';
 import type { ConditionalStats, CostKey, Encounter, Profile, Stats, Weapon, WeaponProc } from './types.ts';
 
@@ -150,7 +151,8 @@ export function parseItem(opts: {
   const req = lines.map((l) => l.match(/^Requires Level (\d+)/i)).find(Boolean);
   const reqLevel = req ? Number(req[1]) : undefined;
   const weapon = kind === 'twoHand' || kind === 'oneHand' ? parseWeaponTooltip(lines) : undefined;
-  const { procs, uses, procBuffs, conditional, costReduction, unmodeled } = itemEffects(lines, weapon);
+  if (weapon?.procs) applyItemRate(weapon.procs, itemId, weapon.speed);
+  const { procs, uses, procBuffs, conditional, costReduction, unmodeled } = itemEffects(lines, weapon, itemId);
   let unusable = unusableReason(lines, kind, opts.level);
   if (!unusable && reqLevel && reqLevel > opts.level) unusable = `erst ab Level ${reqLevel}`;
   return {
@@ -175,9 +177,9 @@ export function parseItem(opts: {
 }
 
 /** Effekte eines Items: Procs (außer Waffen-Procs, die stecken in weapon.procs), Benutzen-Buffs, Rest. */
-export function itemEffects(lines: string[], weapon?: Weapon): { procs: WeaponProc[]; uses: UseEffect[]; procBuffs: ProcBuff[]; conditional: ConditionalStats[]; costReduction: Partial<Record<CostKey, number>>; unmodeled: string[] } {
-  const procBuffs = parseProcBuffs(lines);
-  const procs = [...(weapon ? [] : parseProcs(lines)), ...parseUseDamage(lines)];
+export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | number): { procs: WeaponProc[]; uses: UseEffect[]; procBuffs: ProcBuff[]; conditional: ConditionalStats[]; costReduction: Partial<Record<CostKey, number>>; unmodeled: string[] } {
+  const procBuffs = applyItemRate(parseProcBuffs(lines), itemId, weapon?.speed);
+  const procs = [...(weapon ? [] : applyItemRate(parseProcs(lines), itemId)), ...parseUseDamage(lines)];
   const uses = parseUseEffects(lines);
   const conditional = parseConditional(lines);
   const costs = parseCostReduction(lines);
@@ -192,8 +194,8 @@ export function itemEffects(lines: string[], weapon?: Weapon): { procs: WeaponPr
 /** Effekte eines gespeicherten Items neu einlesen (nach Parser-Updates). */
 export function refreshItem(it: GearItem): void {
   if (!it.tooltip) return;
-  if (it.weapon) { const p = parseProcs(it.tooltip); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
-  const fx = itemEffects(it.tooltip, it.weapon);
+  if (it.weapon) { const p = applyItemRate(parseProcs(it.tooltip), it.itemId, it.weapon.speed); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
+  const fx = itemEffects(it.tooltip, it.weapon, it.itemId);
   it.unmodeled = fx.unmodeled;
   if (fx.procs.length) it.procs = fx.procs; else delete it.procs;
   if (fx.uses.length) it.uses = fx.uses; else delete it.uses;
@@ -226,7 +228,7 @@ export function applyGear(profile: Profile, eq: Equipped, extra: Partial<Stats> 
   // Proc-Buffs (Tempo/AP auf Zeit) als Mittelwert mit der eingestellten Proc-Rate
   for (const it of items) {
     if (!it.procBuffs) continue;
-    for (const [k, v] of Object.entries(procBuffAverage(it.procBuffs, profile.weaponProcPpm ?? 1)) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) + v;
+    for (const [k, v] of Object.entries(procBuffAverage(it.procBuffs, profile.weaponProcPpm ?? 1, weapon.speed)) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) + v;
   }
   const conditional = items.flatMap((it) => it.conditional ?? []);
   const costReduction: Partial<Record<CostKey, number>> = {};

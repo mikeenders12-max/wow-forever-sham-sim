@@ -3,10 +3,21 @@
  */
 import { attackTable, armorReduction, rollAttack, spellHitChance, type AttackTable } from './combat.ts';
 import { estimateArmor } from './data/mobs.ts';
-import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE } from './data/shaman.ts';
+import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE, WINDFURY_WEAPON } from './data/shaman.ts';
 import { Rng } from './rng.ts';
 import { computeStats, rankAt, type CharStats } from './stats.ts';
-import type { CostKey, Encounter, Profile } from './types.ts';
+import type { CostKey, Encounter, Profile, Weapon } from './types.ts';
+
+/** Normalisiertes Waffentempo für Fähigkeiten wie Stormstrike */
+export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
+  if (w.twoHand) return C.normalizedSpeed.twoHand;
+  return w.type === 'dagger' ? C.normalizedSpeed.dagger : C.normalizedSpeed.oneHand;
+}
+
+/** Maelstrom Weapon: Procs pro Minute je nach Rang (Rang 1: 6 laut Tooltip, 5/5: 10 laut Kampflogs) */
+export function maelstromPpm(rank: number): number {
+  return rank <= 0 ? 0 : TE.maelstromPpmRank1 + (rank - 1) * TE.maelstromPpmPerExtraRank;
+}
 
 export type AbilityId =
   | 'rageOfTheFarseer' | 'bloodFury' | 'berserking' | 'stormstrike' | 'earthShockSS'
@@ -81,6 +92,8 @@ class Fight {
   gcdUntil = 0;
   cd: Record<string, number> = {};
   flurryCharges = 0;
+  flurryIcdUntil = -1;
+  wfIcdUntil = -1;
   lsCharges = 0;
   ssBuffUntil = -1;
   edUntil = -1;
@@ -171,6 +184,7 @@ class Fight {
       targetLevel: this.enc.targetLevel,
       hitPct: this.s.meleeHit,
       critPct: this.meleeCrit(),
+      critBasePct: this.s.meleeCritBase,
       expertise: this.s.expertise,
       behind: this.enc.behind,
       white,
@@ -210,41 +224,69 @@ class Fight {
   }
 
   // ------------------------------------------------------------ Nahkampf
-  weaponHit(name: string, white: boolean, extraAp: number, canProcWf: boolean) {
+  /**
+   * Ein Nahkampftreffer mit der Haupthand.
+   * kind: 'white' = automatischer Schlag, 'ss' = Stormstrike, 'wfWeapon' / 'wfTotem' = Windfury-Treffer.
+   * Regeln nach wowsims/forever (Kampflog-Auswertungen EV-0008/0009/0010/0136):
+   *  - Windfury Weapon: 20 % pro Treffer (Schlag oder Fähigkeit), 1,5 s interne Abklingzeit (Spieldaten 439431)
+   *  - Windfury Totem würfelt auf Schläge und Fähigkeiten, nie auf Windfury-Weapon-Treffer
+   *  - Windfury-Treffer setzen den Schwungtimer nicht zurück
+   *  - Flurry: Krit setzt 3 Ladungen; Schläge und Windfury-Weapon-Treffer verbrauchen je eine (max. 1 pro 0,5 s),
+   *    Stormstrike und Windfury-Totem-Treffer verbrauchen keine
+   *  - Maelstrom Weapon: nicht durch Windfury-Totem-Treffer
+   */
+  weaponHit(name: string, kind: 'white' | 'ss' | 'wfWeapon' | 'wfTotem', extraAp: number) {
     const w = this.p.weapon;
+    const white = kind === 'white';
     const t = this.table(white);
     const res = rollAttack(t, this.rng.next(), white, this.rng.next());
+    const spendsFlurry = kind === 'white' || kind === 'wfWeapon';
     if (res === 'miss' || res === 'dodge' || res === 'parry') {
       this.miss(name);
+      // Ein Schlag verbraucht eine Flurry-Ladung auch, wenn er verfehlt
+      if (spendsFlurry) this.spendFlurry();
       return res;
     }
-    let dmg = this.rng.range(w.min, w.max) + this.s.weaponBonusDamage + ((this.ap() + extraAp) / 14) * w.speed;
+    // Stormstrike nutzt normalisierten Waffenschaden (2H 3,3 / 1H 2,4 / Dolch 1,7), Windfury-Treffer das echte Tempo
+    const apSpeed = kind === 'ss' ? normalizedSpeed(w) : w.speed;
+    let dmg = this.rng.range(w.min, w.max) + this.s.weaponBonusDamage + ((this.ap() + extraAp) / 14) * apSpeed;
     dmg *= 1 + C.weaponMasteryBaseline;
     if (res === 'glance') dmg *= t.glanceFactor;
     if (res === 'crit') dmg *= C.meleeCritMultiplier;
     dmg *= this.armorMult;
     this.deal(name, dmg, res === 'crit');
 
-    if (res === 'crit' && this.tal('flurry') > 0) this.flurryCharges = TE.flurryCharges;
+    if (this.tal('flurry') > 0) {
+      if (res === 'crit') this.flurryCharges = TE.flurryCharges;
+      else if (spendsFlurry) this.spendFlurry();
+    }
     const mw = this.tal('maelstromWeapon');
-    if (mw > 0 && this.rng.chance(Math.min(1, (TE.maelstromPpmPerRank * mw * w.speed) / 60))) {
+    if (mw > 0 && kind !== 'wfTotem' && this.rng.chance(Math.min(1, (maelstromPpm(mw) * w.speed) / 60))) {
       if (this.t > this.mwUntil) this.mwStacks = 0;
       this.mwStacks = Math.min(TE.maelstromMaxStacks, this.mwStacks + 1);
       this.mwUntil = this.t + TE.maelstromDuration;
     }
     if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0.1, false, 1, 'fire');
     this.weaponProcs();
-    // Windfury Weapon und Windfury Totem würfeln getrennt; pro Treffer löst höchstens einer aus
-    if (canProcWf) {
-      for (const [wf, name] of [[this.s.windfury, 'Windfury Weapon'], [this.s.windfuryTotem, 'Windfury Totem']] as const) {
-        if (wf.source === 'none' || !this.rng.chance(wf.chance)) continue;
-        for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit(name, false, wf.ap, false);
-        // Extra-Angriffe setzen den Schwungtimer zurück (Classic-Verhalten)
-        this.nextSwing = this.t + this.swingInterval();
-        break;
+    if (kind === 'white' || kind === 'ss') {
+      const wf = this.s.windfury;
+      if (wf.source !== 'none' && this.t >= this.wfIcdUntil && this.rng.chance(wf.chance)) {
+        this.wfIcdUntil = this.t + WINDFURY_WEAPON.internalCooldown;
+        for (let i = 0; i < wf.extraAttacks; i++) this.weaponHit('Windfury Weapon', 'wfWeapon', wf.ap);
+      }
+      const wt = this.s.windfuryTotem;
+      if (wt.source !== 'none' && this.rng.chance(wt.chance)) {
+        for (let i = 0; i < wt.extraAttacks; i++) this.weaponHit('Windfury Totem', 'wfTotem', wt.ap);
       }
     }
     return res;
+  }
+
+  spendFlurry() {
+    if (this.flurryCharges > 0 && this.t >= this.flurryIcdUntil) {
+      this.flurryCharges--;
+      this.flurryIcdUntil = this.t + TE.flurryChargeIcd;
+    }
   }
 
   /** „Chance on hit“-Effekte der Waffe, Rate in Procs pro Minute */
@@ -252,8 +294,9 @@ class Fight {
     const w = this.p.weapon;
     if (!w.procs?.length) return;
     for (const pr of w.procs) {
-      if (!this.rng.chance(Math.min(1, ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * w.speed) / 60))) continue;
-      const name = pr.ppm ? `Benutzen (${pr.school})` : `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
+      const chance = pr.chance ?? ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * w.speed) / 60;
+      if (!this.rng.chance(Math.min(1, chance))) continue;
+      const name = pr.use ? `Benutzen (${pr.school})` : `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
       if (pr.kind === 'dot') {
         const iv = pr.interval ?? 1;
         const ticks = Math.max(1, Math.floor((pr.duration ?? 6) / iv));
@@ -277,9 +320,7 @@ class Fight {
   }
 
   swingInterval(): number {
-    const useFlurry = this.flurryCharges > 0;
-    if (useFlurry) this.flurryCharges--;
-    return this.p.weapon.speed / this.hasteMult(useFlurry);
+    return this.p.weapon.speed / this.hasteMult(this.flurryCharges > 0);
   }
 
   autoAttack() {
@@ -288,7 +329,7 @@ class Fight {
       this.nextSwing = this.castEnd;
       return;
     }
-    this.weaponHit('Nahkampf', true, 0, true);
+    this.weaponHit('Nahkampf', 'white', 0);
     this.nextSwing = this.t + this.swingInterval();
   }
 
@@ -360,7 +401,7 @@ class Fight {
       case 'stormstrike': {
         if (this.gcdUntil > t || !ready(id)) return false;
         if (!this.spend(this.red('stormstrike', this.s.baseMana * SPELLS.stormstrike.manaPctOfBase))) return false;
-        const res = this.weaponHit('Stormstrike', false, 0, true);
+        const res = this.weaponHit('Stormstrike', 'ss', 0);
         if (res !== 'miss' && res !== 'dodge' && res !== 'parry') this.ssBuffUntil = t + SPELLS.stormstrike.buffDuration;
         if (this.rng.chance(this.tal('improvedStormstrike') / 2)) this.issUntil = t + TE.improvedStormstrikeDuration;
         this.cd[id] = t + SPELLS.stormstrike.cooldown;
