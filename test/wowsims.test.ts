@@ -27,3 +27,13 @@ test('Abgleich wowsims/forever: Mechaniken', () => {
   assert.ok(Math.abs(t.parry - 0.14) < 1e-9);
   assert.ok(Math.abs(t.crit - (0.20 - 0.03 - 0.018)) < 1e-9);
 });
+
+test('Hotfix 2026-12-05: Maelstrom Weapon gibt Zauber-Hit je Rang', async () => {
+  const { computeStats } = await import('../src/stats.ts');
+  const { readFileSync } = await import('node:fs');
+  const { importExport } = await import('../src/import.ts');
+  const p = importExport(readFileSync(new URL('./fixtures/export-troll-52-v2.json', import.meta.url), 'utf8')).profile;
+  const base = computeStats({ ...p, talents: { ...p.talents, maelstromWeapon: 0 } }).stats.spellHit;
+  assert.equal(computeStats({ ...p, talents: { ...p.talents, maelstromWeapon: 1 } }).stats.spellHit, base + 1);
+  assert.equal(computeStats({ ...p, talents: { ...p.talents, maelstromWeapon: 5 } }).stats.spellHit, base + 9);
+});

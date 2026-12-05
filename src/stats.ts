@@ -242,7 +242,7 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
       spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
-      spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus'),
+      spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus') + (TE.maelstromSpellHit[tal('maelstromWeapon')] ?? 0),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: spiritRegen(spi),
       weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste,

@@ -256,7 +256,7 @@ export const TALENTS: Record<string, TalentDef> = {
   flurry: { name: 'Flurry', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 5/5 = +30 % Tempo für 3 Schläge' } },
   stormstrike: { name: 'Stormstrike', tree: 'enhancement', maxRank: 1, requiresTreePoints: 16, meta: { status: 'bestätigt' } },
   improvedStormstrike: { name: 'Improved Stormstrike', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 2/2 = nach SS 15 s lang 50 % Regeneration beim Zaubern; CD-Reset bei eigenem Dodge/Parry (nicht simuliert)' } },
-  maelstromWeapon: { name: 'Maelstrom Weapon', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 1/5 = 32 % (tempoabhängig) pro Treffer, -20 % Zauberzeit/Mana für LB je Stapel; 5/5 ≈ 10 Procs/min laut wowsims/forever EV-0009' } },
+  maelstromWeapon: { name: 'Maelstrom Weapon', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 1/5 = 32 % (tempoabhängig) pro Treffer, -20 % Zauberzeit/Mana für LB je Stapel; Hotfix 2026-12-05: +1/3/5/7/9 % Zauber-Hit, +3..15 % LB-Schaden je Stapel; 5/5 ≈ 10 Procs/min laut wowsims/forever EV-0009' } },
   spiritWeapons: { name: 'Spirit Weapons', tree: 'enhancement', maxRank: 1, requiresTreePoints: 21, meta: { status: 'bestätigt', quelle: 'Parry und Bedrohung, kein DPS' } },
   improvedGhostWolf: { name: 'Improved Ghost Wolf', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'kein DPS' } },
   toughness: { name: 'Toughness', tree: 'enhancement', maxRank: 5, meta: { status: 'forever-quelle', quelle: 'Ausdauer statt Rüstung; kein DPS' } },
@@ -305,6 +305,10 @@ export const TALENT_EFFECTS = {
   maelstromMaxStacks: 5,
   maelstromDuration: 30,
   maelstromReductionPerStack: 0.20,
+  /** Hotfix 2026-12-05 (angekündigt): Maelstrom Weapon gibt +1/3/5/7/9 % Zauber-Hit je Rang */
+  maelstromSpellHit: [0, 1, 3, 5, 7, 9],
+  /** Hotfix 2026-12-05 (angekündigt): +3/6/9/12/15 % Lightning-Bolt-Schaden pro Maelstrom-Stapel je Rang */
+  maelstromBoltDmgPerStack: [0, 0.03, 0.06, 0.09, 0.12, 0.15],
   improvedStormstrikeDuration: 15,
 };
 

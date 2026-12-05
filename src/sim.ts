@@ -470,6 +470,7 @@ class Fight {
         const spellHaste = t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1;
         const castTime = (r.cast * (1 - red)) / spellHaste;
         let mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        mult *= 1 + (TE.maelstromBoltDmgPerStack[this.tal('maelstromWeapon')] ?? 0) * this.mwStacks;
         if (this.ssBuffUntil > t) {
           mult *= 1 + SPELLS.stormstrike.buffBonus;
           this.ssBuffUntil = -1;
