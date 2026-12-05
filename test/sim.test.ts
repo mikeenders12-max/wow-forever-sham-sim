@@ -25,7 +25,7 @@ test('Gleiches Level: kaum Streifschläge, von vorne Parry möglich', () => {
 });
 
 test('Rüstung und Zaubertreffer', () => {
-  assert.ok(Math.abs(armorReduction(3731, 60) - 3731 / (3731 + 5882.5)) < 1e-9);
+  assert.ok(Math.abs(armorReduction(3731, 60) - 3731 / (3731 + 5500)) < 1e-9);
   assert.ok(Math.abs(spellHitChance(60, 63, 0) - 0.83) < 1e-9);
   assert.ok(Math.abs(spellHitChance(30, 30, 0) - 0.96) < 1e-9);
 });

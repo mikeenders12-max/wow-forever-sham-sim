@@ -1,12 +1,12 @@
 /**
  * Ereignisbasierte Kampfsimulation für einen Enhancement-Schamanen gegen ein Ziel.
  */
-import { attackTable, armorReduction, rollAttack, spellHitChance, type AttackTable } from './combat.ts';
+import { attackTable, armorReduction, levelResistReduction, rollAttack, spellHitChance, type AttackTable } from './combat.ts';
 import { estimateArmor } from './data/mobs.ts';
 import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE, WINDFURY_WEAPON } from './data/shaman.ts';
 import { Rng } from './rng.ts';
-import { computeStats, rankAt, type CharStats } from './stats.ts';
-import type { CostKey, Encounter, Profile, Weapon } from './types.ts';
+import { agiPerCrit, computeStats, rankAt, type CharStats } from './stats.ts';
+import type { CostKey, Encounter, Profile, Weapon, WeaponProc } from './types.ts';
 
 /** Normalisiertes Waffentempo für Fähigkeiten wie Stormstrike */
 export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
@@ -110,6 +110,14 @@ class Fight {
   /** Laufende DoTs aus Waffen-Procs (je Proc einer) */
   procDots: { name: string; until: number; nextTick: number; tick: number; interval: number }[] = [];
   totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
+  /** Laufzeit der Proc-Buffs (Index wie profile.procBuffs) */
+  procBuffUntil: number[] = [];
+  /** Tempo, mit dem der laufende Schwung berechnet wurde (für Tempo-Änderungen mitten im Schwung) */
+  swingHaste = 1;
+  /** Benutzen-Effekte mit Schaden (Schmuck), werden bei Abklingzeit benutzt */
+  readonly useProcs: WeaponProc[];
+  /** Mittlere Schadensminderung von Zaubern durch Level-Resistenz (Classic: 8 Resistenz je Level über dir) */
+  readonly spellResistMult: number;
   sources: Record<string, SourceStats> = {};
   /** Kampfprotokoll (nur für die Ablauf-Ansicht) */
   log?: LogEntry[];
@@ -130,6 +138,8 @@ class Fight {
     this.manaMin = this.mana;
     const avail = new Set(availableAbilities(p, enc));
     this.rotation = ((p.rotation as AbilityId[] | undefined) ?? DEFAULT_ROTATION).filter((a) => avail.has(a));
+    this.useProcs = (p.weapon.procs ?? []).filter((x) => x.use);
+    this.spellResistMult = 1 - levelResistReduction(p.level, enc.targetLevel);
   }
 
   // ------------------------------------------------------------ Hilfen
@@ -158,20 +168,32 @@ class Fight {
     return this.hp > 0;
   }
 
+  /** Summe eines Werts aus gerade aktiven Proc-Buffs */
+  procStat(k: 'ap' | 'str' | 'agi' | 'haste' | 'crit'): number {
+    const list = this.p.procBuffs;
+    if (!list) return 0;
+    let v = 0;
+    for (let i = 0; i < list.length; i++) if (this.t < (this.procBuffUntil[i] ?? -1)) v += list[i].stats[k] ?? 0;
+    return v;
+  }
+
   ap(): number {
     let ap = this.s.ap;
     if (this.t < this.bloodFuryUntil) ap += this.s.baseAp * RACIALS.bloodFury.baseApPct;
+    if (this.p.procBuffs) ap += this.procStat('ap') + 2 * this.procStat('str') * this.s.statMult;
     return ap;
   }
 
   meleeCrit(): number {
     let c = this.s.meleeCrit;
     if (this.t < this.edUntil) c += TE.elementalDevastationPerRank * this.tal('elementalDevastation');
+    if (this.p.procBuffs) c += this.procStat('crit') + (this.procStat('agi') * this.s.statMult) / agiPerCrit(this.p.level);
     return c;
   }
 
   hasteMult(withFlurry: boolean): number {
     let h = this.s.meleeHaste;
+    if (this.p.procBuffs) h *= 1 + this.procStat('haste') / 100;
     if (withFlurry) h *= 1 + TE.flurryPerRank * this.tal('flurry');
     if (this.t < this.rofUntil) h *= 1 + SPELLS.rageOfTheFarseer.haste;
     if (this.t < this.berserkUntil) h *= 1 + RACIALS.berserking.haste;
@@ -268,6 +290,7 @@ class Fight {
     }
     if (this.s.flametonguePerHit > 0) this.spellDamage('Flametongue', this.s.flametonguePerHit, this.s.flametonguePerHit, 0.1, false, 1, 'fire');
     this.weaponProcs();
+    this.rollProcBuffs();
     if (kind === 'white' || kind === 'ss') {
       const wf = this.s.windfury;
       if (wf.source !== 'none' && this.t >= this.wfIcdUntil && this.rng.chance(wf.chance)) {
@@ -289,28 +312,79 @@ class Fight {
     }
   }
 
-  /** „Chance on hit“-Effekte der Waffe, Rate in Procs pro Minute */
+  /** „Chance on hit“-Effekte der Waffe (und von Schmuck/Rüstung), Rate in Procs pro Minute */
   weaponProcs() {
     const w = this.p.weapon;
     if (!w.procs?.length) return;
     for (const pr of w.procs) {
+      // Benutzen-Effekte lösen nicht pro Treffer aus, sondern bei Abklingzeit (siehe useItems)
+      if (pr.use) continue;
       const chance = pr.chance ?? ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * w.speed) / 60;
       if (!this.rng.chance(Math.min(1, chance))) continue;
-      const name = pr.use ? `Benutzen (${pr.school})` : `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
-      if (pr.kind === 'dot') {
-        const iv = pr.interval ?? 1;
-        const ticks = Math.max(1, Math.floor((pr.duration ?? 6) / iv));
-        // Physische Blutungen ignorieren Rüstung; Magie-DoTs müssen treffen
-        if (pr.school !== 'physical' && !this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) { this.miss(name); continue; }
-        const d = { name, until: this.t + (pr.duration ?? 6), nextTick: this.t + iv, tick: pr.min / ticks, interval: iv };
-        const i = this.procDots.findIndex((x) => x.name === name);
-        if (i >= 0) this.procDots[i] = d; else this.procDots.push(d);
-      } else if (pr.school === 'physical') {
-        this.deal(name, this.rng.range(pr.min, pr.max) * this.armorMult);
-      } else if (this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) {
-        this.deal(name, this.rng.range(pr.min, pr.max));
-      } else this.miss(name);
+      this.fireProc(pr);
     }
+  }
+
+  fireProc(pr: WeaponProc) {
+    const name = pr.use ? `Benutzen (${pr.school})` : `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
+    if (pr.kind === 'dot') {
+      const iv = pr.interval ?? 1;
+      const ticks = Math.max(1, Math.floor((pr.duration ?? 6) / iv));
+      // Physische Blutungen ignorieren Rüstung; Magie-DoTs müssen treffen
+      if (pr.school !== 'physical' && !this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) { this.miss(name); return; }
+      const d = { name, until: this.t + (pr.duration ?? 6), nextTick: this.t + iv, tick: pr.min / ticks, interval: iv };
+      const i = this.procDots.findIndex((x) => x.name === name);
+      if (i >= 0) this.procDots[i] = d; else this.procDots.push(d);
+    } else if (pr.school === 'physical') {
+      this.deal(name, this.rng.range(pr.min, pr.max) * this.armorMult);
+    } else if (this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) {
+      this.deal(name, this.rng.range(pr.min, pr.max) * this.spellResistMult);
+    } else this.miss(name);
+  }
+
+  /** Benutzen-Effekte mit Schaden: sofort und dann immer bei Abklingzeit (ohne GCD) */
+  useItems() {
+    for (const pr of this.useProcs) {
+      const key = `use:${pr.text}`;
+      if ((this.cd[key] ?? 0) > this.t) continue;
+      this.fireProc(pr);
+      this.cd[key] = this.t + 60 / (pr.ppm ?? 1);
+    }
+  }
+
+  /** Proc-Buffs (Tempo/AP/Werte auf Zeit): Wurf je Nahkampftreffer, erneutes Auslösen verlängert */
+  rollProcBuffs() {
+    const list = this.p.procBuffs;
+    if (!list?.length) return;
+    const w = this.p.weapon;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.use) continue;
+      const chance = b.chance ?? ((b.ppm ?? this.p.weaponProcPpm ?? 1) * w.speed) / 60;
+      if (this.rng.chance(Math.min(1, chance))) {
+        this.procBuffUntil[i] = this.t + b.duration;
+        if (this.log) this.log.push({ t: this.t, type: 'cast', name: 'procBuff', mana: this.mana });
+      }
+    }
+  }
+
+  /** Nächstes Ende eines Tempo-Effekts (danach muss der Schwungtimer angepasst werden) */
+  nextExpiry(): number {
+    let n = Infinity;
+    for (const u of [this.rofUntil, this.berserkUntil, ...this.procBuffUntil]) if (u > this.t && u < n) n = u;
+    return n;
+  }
+
+  /**
+   * Tempo-Änderung mitten im Schwung (Flurry durch Stormstrike-Krit, Berserking, Rage of the Farseer,
+   * Proc-Tempo): Der Rest des laufenden Schwungs wird im Verhältnis altes/neues Tempo umgerechnet.
+   */
+  syncSwing() {
+    if (this.t < this.castEnd || this.nextSwing <= this.t) return;
+    const h = this.hasteMult(this.flurryCharges > 0);
+    if (Math.abs(h - this.swingHaste) < 1e-12) return;
+    this.nextSwing = this.t + ((this.nextSwing - this.t) * this.swingHaste) / h;
+    this.swingHaste = h;
   }
 
   nextProcTick(): number {
@@ -320,7 +394,8 @@ class Fight {
   }
 
   swingInterval(): number {
-    return this.p.weapon.speed / this.hasteMult(this.flurryCharges > 0);
+    this.swingHaste = this.hasteMult(this.flurryCharges > 0);
+    return this.p.weapon.speed / this.swingHaste;
   }
 
   autoAttack() {
@@ -342,7 +417,7 @@ class Fight {
       return false;
     }
     const sp = school === 'fire' ? this.s.spFire : this.s.spNature;
-    let dmg = (this.rng.range(min, max) + coeff * sp) * mult;
+    let dmg = (this.rng.range(min, max) + coeff * sp) * mult * this.spellResistMult;
     const crit = canCrit && this.rng.chance(this.s.spellCrit / 100);
     if (crit) {
       dmg *= C.spellCritMultiplier;
@@ -480,6 +555,8 @@ class Fight {
         this.afterDamageSpell();
         this.mwStacks = 0;
         this.castEnd = t + castTime;
+        // 5-Sekunden-Regel beginnt erst am Ende des Zaubers
+        if (this.lastSpend === t) this.lastSpend = this.castEnd;
         this.gcdUntil = Math.max(t + C.gcd / spellHaste, this.castEnd);
         if (this.nextSwing < this.castEnd) this.nextSwing = this.castEnd;
         return true;
@@ -514,6 +591,7 @@ class Fight {
   act() {
     this.usePotion();
     if (this.t < this.castEnd) return;
+    this.useItems();
     // Mehrere Aktionen pro Zeitpunkt möglich (z. B. Cooldown ohne GCD + Stormstrike)
     for (let guard = 0; guard < 5; guard++) {
       let did = false;
@@ -545,6 +623,7 @@ class Fight {
     if (this.log) this.log.push({ t: this.t, type: 'cast', name: 'pullBolt', mana: this.mana, castEnd: this.t + r.cast });
     this.regen(r.cast);
     this.t += r.cast;
+    this.lastSpend = this.t; // 5-Sekunden-Regel ab Zauberende
     this.spellDamage('Lightning Bolt (Pull)', r.min, r.max, r.cast / 3.5, true, 1 + TE.concussionPerRank * this.tal('concussion'));
     this.nextSwing = this.t;
     this.mobNextSwing = this.t + 0.5;
@@ -554,6 +633,7 @@ class Fight {
   fightOne(end: number) {
     while (this.t < end && this.alive()) {
       this.act();
+      this.syncSwing();
       const next = Math.min(
         this.nextSwing,
         this.enc.targetAttacksYou ? this.mobNextSwing : Infinity,
@@ -561,6 +641,7 @@ class Fight {
         this.totem.until > this.t ? this.totem.nextTick : Infinity,
         this.nextProcTick(),
         this.nextDecision(),
+        this.nextExpiry(),
         end,
       );
       this.regen(next - this.t);
@@ -592,6 +673,7 @@ class Fight {
         this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult, 'fire');
         this.totem.nextTick += SPELLS.searingTotem.interval;
       }
+      this.syncSwing();
     }
   }
 

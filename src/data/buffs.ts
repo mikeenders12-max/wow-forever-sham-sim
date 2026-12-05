@@ -51,8 +51,9 @@ export const BUFFS: Record<string, BuffDef> = {
   strengthOfEarth1: { name: 'Strength of Earth Totem R1', minLevel: 10, cat: 'totem', group: 'strengthOfEarth', stats: { str: 7 }, meta: OK },
   strengthOfEarth2: { name: 'Strength of Earth Totem R2', minLevel: 24, cat: 'totem', group: 'strengthOfEarth', stats: { str: 14 }, meta: OK },
   strengthOfEarth3: { name: 'Strength of Earth Totem R3', minLevel: 38, cat: 'totem', group: 'strengthOfEarth', stats: { str: 25 }, meta: OK },
-  strengthOfEarth4: { name: 'Strength of Earth Totem R4', minLevel: 52, cat: 'totem', group: 'strengthOfEarth', stats: { str: 61 }, meta: CL },
-  strengthOfEarth5: { name: 'Strength of Earth Totem R5', minLevel: 60, cat: 'totem', group: 'strengthOfEarth', stats: { str: 77 }, meta: CL },
+  // Forever R1-R3 sind 70 % der Classic-Werte (10/20/36 -> 7/14/25); R4/R5 daher geschätzt (Classic 61/77 x 0,7)
+  strengthOfEarth4: { name: 'Strength of Earth Totem R4', minLevel: 52, cat: 'totem', group: 'strengthOfEarth', stats: { str: 43 }, meta: { status: 'geschätzt', quelle: 'Classic 61 x 0,7 wie R1-R3; bitte Tooltip prüfen' } },
+  strengthOfEarth5: { name: 'Strength of Earth Totem R5', minLevel: 60, cat: 'totem', group: 'strengthOfEarth', stats: { str: 54 }, meta: { status: 'geschätzt', quelle: 'Classic 77 x 0,7 wie R1-R3; bitte Tooltip prüfen' } },
   graceOfAir1: { name: 'Grace of Air Totem R1', minLevel: 42, cat: 'totem', group: 'airTotem', stats: { agi: 49 }, meta: OK },
   graceOfAir2: { name: 'Grace of Air Totem R2', minLevel: 56, cat: 'totem', group: 'airTotem', stats: { agi: 67 }, meta: CL },
   graceOfAir3: { name: 'Grace of Air Totem R3', minLevel: 60, cat: 'totem', group: 'airTotem', stats: { agi: 77 }, meta: CL },
@@ -84,7 +85,8 @@ export const BUFFS: Record<string, BuffDef> = {
   ...ranks('divineSpirit', 'Divine Spirit (Priester)', 'gruppe', [
     [1, 30, { spi: 17 }], [2, 40, { spi: 23 }], [3, 50, { spi: 33 }], [4, 60, { spi: 40 }],
   ]),
-  trueshotAura: { name: 'Trueshot Aura (Jäger, +100 AP)', minLevel: 40, cat: 'gruppe', group: 'trueshot', stats: { ap: 100 }, meta: CL },
+  // Classic: Rang 1 (40) +50, Rang 2 (50) +75, Rang 3 (60) +100 AP
+  ...ranks('trueshotAura', 'Trueshot Aura (Jäger)', 'gruppe', [[1, 40, { ap: 50 }], [2, 50, { ap: 75 }], [3, 60, { ap: 100 }]]),
   leaderOfThePack: { name: 'Leader of the Pack (Druide, +3 % Krit)', minLevel: 40, cat: 'gruppe', group: 'lotp', stats: { crit: 3 }, meta: CL },
   moonkinAura: { name: 'Moonkin Aura (Druide, +3 % Zauberkrit)', minLevel: 40, cat: 'gruppe', group: 'moonkin', stats: { spellCrit: 3 }, meta: CL },
 
@@ -195,13 +197,19 @@ export function rankedKey(id: string): string | undefined {
   return m && RANKED_BUFFS[m[1]] ? m[1] : undefined;
 }
 
-/** Höchster Rang auf diesem Level; liegt das Level unter Rang 1, kommt Rang 1 mit `tooLow`. */
-export function resolveBuff(id: string, level: number): { id: string; def: BuffDef | undefined; tooLow: boolean } {
+/**
+ * Höchster Rang auf diesem Level; liegt das Level unter Rang 1, kommt Rang 1 mit `tooLow`.
+ * `maxRank`: höchster gelernter Rang (eigene Totems aus dem Zauberbuch), sonst nur nach Level.
+ */
+export function resolveBuff(id: string, level: number, maxRank?: number): { id: string; def: BuffDef | undefined; tooLow: boolean } {
   const key = rankedKey(id);
   if (!key) return { id, def: BUFFS[id], tooLow: false };
   const list = RANKED_BUFFS[key];
   let best = list[0];
-  for (const r of list) if (BUFFS[r].minLevel <= level) best = r;
+  for (const r of list) {
+    const n = Number(/(\d+)$/.exec(r)![1]);
+    if (BUFFS[r].minLevel <= level && (!maxRank || n <= maxRank)) best = r;
+  }
   return { id: best, def: BUFFS[best], tooLow: BUFFS[best].minLevel > level };
 }
 

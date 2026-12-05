@@ -73,6 +73,9 @@ Optional zum Kalibrieren der Formeln: `/combatlog` einschalten, ein paar Kämpfe
 
 ## Datenqualität
 
+Welche Werte im Spiel bestätigt, aus Kampflogs belegt oder nur angenommen sind und wie du sie prüfen kannst:
+[docs/ANNAHMEN.md](docs/ANNAHMEN.md).
+
 Alle Spielwerte stehen in `src/data/`. Jeder Eintrag hat einen Status:
 
 | Status | Bedeutung |

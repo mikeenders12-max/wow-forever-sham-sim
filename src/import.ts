@@ -213,6 +213,7 @@ export function importExport(json: string): ImportResult {
     'Lightning Shield': 'lightningShield', 'Searing Totem': 'searingTotem', 'Fire Nova': 'fireNova',
     'Rockbiter Weapon': 'rockbiter', 'Windfury Weapon': 'windfuryWeapon', 'Windfury Totem': 'windfuryTotem',
     'Flametongue Weapon': 'flametongue',
+    'Strength of Earth Totem': 'strengthOfEarth', 'Grace of Air Totem': 'graceOfAir', 'Mana Spring Totem': 'manaSpring',
   };
   const knownRanks: Partial<Record<KnownRankKey, number>> = {};
   for (const sp of Array.isArray(d.spells) ? d.spells : []) {

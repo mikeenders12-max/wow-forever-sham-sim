@@ -78,9 +78,13 @@ export function rollAttack(t: AttackTable, r: number, white: boolean, r2: number
   return r2 < t.crit ? 'crit' : 'hit';
 }
 
-/** Schadensreduktion durch Rüstung (0..0.75). */
+/**
+ * Schadensreduktion durch Rüstung (0..0.75).
+ * Classic 1.12: Rüstung / (Rüstung + 400 + 85 · Angreiferlevel), auch auf Level 60 (= 5500).
+ * Die Formel 467,5 · Level − 22167,5 (5882,5 auf 60) gilt erst ab TBC für Level über 59.
+ */
 export function armorReduction(armor: number, attackerLevel: number): number {
-  const k = attackerLevel < 60 ? 400 + 85 * attackerLevel : 467.5 * attackerLevel - 22167.5;
+  const k = attackerLevel <= 60 ? 400 + 85 * attackerLevel : 467.5 * attackerLevel - 22167.5;
   return clamp(armor / (armor + k), 0, 0.75);
 }
 
@@ -91,4 +95,14 @@ export function spellHitChance(attackerLevel: number, targetLevel: number, spell
   if (d <= 2) miss = Math.max(0.01, 0.04 + d * 0.01);
   else miss = 0.06 + (d - 2) * 0.11;
   return clamp(1 - miss + spellHitPct / 100, 0, 0.99);
+}
+
+/**
+ * Mittlere Schadensminderung von Zaubern durch die Level-Resistenz eines höheren Ziels (Classic):
+ * 8 Resistenz je Level Unterschied, Ø Minderung = 0,75 · R / (5 · Angreiferlevel). Boss +3 auf 60: 24 -> 6 %.
+ * Gilt für Direktschaden (keine DoT-Ticks); gleichstufige und niedrigere Mobs: 0.
+ */
+export function levelResistReduction(attackerLevel: number, targetLevel: number): number {
+  const r = Math.max(0, 8 * (targetLevel - attackerLevel));
+  return clamp((0.75 * r) / (5 * Math.max(1, attackerLevel)), 0, 0.75);
 }

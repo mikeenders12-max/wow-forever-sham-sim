@@ -64,6 +64,9 @@ export interface WeaponProc {
   rateSource?: string;
 }
 
+/** „Chance on hit“-Buff (Tempo/AP/Werte auf Zeit), wird im Kampf gewürfelt */
+export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number; ppm?: number; chance?: number; use?: boolean; rateSource?: string }
+
 export interface Weapon {
   min: number;
   max: number;
@@ -75,7 +78,8 @@ export interface Weapon {
 
 export type KnownRankKey =
   | 'earthShock' | 'flameShock' | 'lightningBolt' | 'lightningShield' | 'searingTotem' | 'fireNova'
-  | 'rockbiter' | 'windfuryWeapon' | 'windfuryTotem' | 'flametongue';
+  | 'rockbiter' | 'windfuryWeapon' | 'windfuryTotem' | 'flametongue'
+  | 'strengthOfEarth' | 'graceOfAir' | 'manaSpring';
 
 export type Imbue = 'none' | 'rockbiter' | 'flametongue' | 'windfury';
 
@@ -109,6 +113,8 @@ export interface Profile {
   costReduction?: Partial<Record<CostKey, number>>;
   /** Kampf mit Lightning Bolt aus der Distanz eröffnen (Leveln). */
   pullWithLightningBolt?: boolean;
+  /** Proc-Buffs von Waffe, Schmuck und Rüstung (Tempo/AP/Werte auf Zeit), werden im Kampf gewürfelt */
+  procBuffs?: ProcBuff[];
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';

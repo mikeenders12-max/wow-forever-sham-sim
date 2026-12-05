@@ -1,9 +1,9 @@
-import { CONSUMABLES, WINDFURY_TOTEM, resolveBuff, type BuffDef } from './data/buffs.ts';
+import { CONSUMABLES, WINDFURY_TOTEM, rankedKey, resolveBuff, type BuffDef } from './data/buffs.ts';
 import {
   BASE_MANA, COMBAT_CONSTANTS as C, FLAMETONGUE, RACE_MODS, ROCKBITER, SHAMAN_BASE, TALENTS,
   TALENT_EFFECTS as TE, WINDFURY_WEAPON,
 } from './data/shaman.ts';
-import { EMPTY_STATS, type Encounter, type Profile, type Stats } from './types.ts';
+import { EMPTY_STATS, type Encounter, type KnownRankKey, type Profile, type Stats } from './types.ts';
 
 export interface CharStats {
   level: number;
@@ -37,6 +37,8 @@ export interface CharStats {
   flametonguePerHit: number;
   /** Tempo-Multiplikator aus Buffs (z. B. Warchief's Blessing 1,15) */
   meleeHaste: number;
+  /** Multiplikator auf Grundwerte (Kings, Zandalar), für Proc-Buffs mit Stärke/Beweglichkeit */
+  statMult: number;
 }
 
 export function lerpTable(points: [number, number][], x: number): number {
@@ -108,6 +110,9 @@ export function isRaid(enc?: Pick<Encounter, 'raid'>): boolean {
   return !!enc?.raid;
 }
 
+/** Gerankte eigene Totems -> Schlüssel in profile.knownRanks */
+const OWN_TOTEM_RANK: Record<string, KnownRankKey> = { strengthOfEarth: 'strengthOfEarth', graceOfAir: 'graceOfAir', manaSpring: 'manaSpring' };
+
 export function activeBuffDefs(profile: Profile, enc?: Pick<Encounter, 'raid'>): { defs: BuffDef[]; warnings: string[] } {
   const defs: BuffDef[] = [];
   const warnings: string[] = [];
@@ -125,8 +130,12 @@ export function activeBuffDefs(profile: Profile, enc?: Pick<Encounter, 'raid'>):
     if (tooLow || (d.cat !== 'gruppe' && d.cat !== 'welt' && d.minLevel > profile.level)) warnings.push(`${d.name} erst ab Level ${d.minLevel}`);
     defs.push(d);
   };
+  const kr = profile.knownRanks ?? {};
   for (const id of profile.buffs) {
-    const r = resolveBuff(id, profile.level);
+    // Eigene Totems: höchstens der im Zauberbuch gelernte Rang (höhere Ränge gibt es in Forever teils nur per Tafel)
+    const key = rankedKey(id);
+    const own = key && OWN_TOTEM_RANK[key] ? kr[OWN_TOTEM_RANK[key]] : undefined;
+    const r = resolveBuff(id, profile.level, own);
     take(id, r.def, 'r Buff', r.tooLow);
   }
   for (const id of profile.consumables) take(id, CONSUMABLES[id], 's Verbrauchsgut');
@@ -188,11 +197,13 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
 
   if (add.haste) meleeHaste *= 1 + add.haste / 100;
   const b = baseStats(profile);
-  const str = (b.str + add.str) * mult;
-  const agi = (b.agi + add.agi) * mult;
-  const sta = (b.sta + add.sta) * mult;
-  const int = (b.int + add.int) * mult * (1 + TE.ancestralKnowledgeIntPct * tal('ancestralKnowledge'));
-  const spi = (b.spi + add.spi) * mult;
+  // Prozent-Boni (Kings, Zandalar, Ancestral Knowledge) rundet das Spiel auf ganze Punkte:
+  // Export Level 52: 161 Int x 1,04 = 167,44 -> Charakterfenster 167, Mana 3548 (nicht 3554)
+  const str = Math.round((b.str + add.str) * mult);
+  const agi = Math.round((b.agi + add.agi) * mult);
+  const sta = Math.round((b.sta + add.sta) * mult);
+  const int = Math.round((b.int + add.int) * mult * (1 + TE.ancestralKnowledgeIntPct * tal('ancestralKnowledge')));
+  const spi = Math.round((b.spi + add.spi) * mult);
 
   const baseAp = 2 * lvl + 2 * str - 20;
   let ap = baseAp + add.ap + int * TE.mentalDexterityPerRank * tal('mentalDexterity');
@@ -245,7 +256,7 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
       spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus') + (TE.maelstromSpellHit[tal('maelstromWeapon')] ?? 0),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: spiritRegen(spi),
-      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste,
+      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste, statMult: mult,
     },
   };
 }

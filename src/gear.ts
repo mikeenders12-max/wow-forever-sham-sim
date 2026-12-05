@@ -2,7 +2,7 @@
  * Ausrüstung als einzelne Items: aus Tooltips lesen, zu Werten aufsummieren und den
  * Gear-Optimierer („bestes Gear aus den Taschen“) rechnen.
  */
-import { handledEffectTexts, parseConditional, parseProcBuffs, procBuffAverage, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
+import { handledEffectTexts, parseConditional, parseProcBuffs, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
 import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
 import { applyItemRate } from './data/procRates.ts';
 import { simulate } from './sim.ts';
@@ -225,16 +225,14 @@ export function applyGear(profile: Profile, eq: Equipped, extra: Partial<Stats> 
   const extraProcs = Object.values(eq).flatMap((it) => it?.procs ?? []);
   if (extraProcs.length) weapon.procs = [...(w ? w.procs ?? [] : (profile.weapon.procs ?? []).filter((p) => !extraProcs.some((x) => x.text === p.text))), ...extraProcs];
   const items = Object.values(eq).filter((x): x is GearItem => !!x);
-  // Proc-Buffs (Tempo/AP auf Zeit) als Mittelwert mit der eingestellten Proc-Rate
-  for (const it of items) {
-    if (!it.procBuffs) continue;
-    for (const [k, v] of Object.entries(procBuffAverage(it.procBuffs, profile.weaponProcPpm ?? 1, weapon.speed)) as [keyof Stats, number][]) gear[k] = (gear[k] ?? 0) + v;
-  }
+  // Proc-Buffs (Tempo/AP auf Zeit) werden im Kampf gewürfelt (jeder Nahkampftreffer, auch Windfury und Stormstrike)
+  const procBuffs = items.flatMap((it) => it.procBuffs ?? []);
   const conditional = items.flatMap((it) => it.conditional ?? []);
   const costReduction: Partial<Record<CostKey, number>> = {};
   for (const it of items) for (const [k, v] of Object.entries(it.costReduction ?? {}) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
   const out: Profile = { ...profile, gear, weapon };
   if (conditional.length) out.conditional = conditional; else delete out.conditional;
+  if (procBuffs.length) out.procBuffs = procBuffs; else delete out.procBuffs;
   if (Object.keys(costReduction).length) out.costReduction = costReduction; else delete out.costReduction;
   return out;
 }

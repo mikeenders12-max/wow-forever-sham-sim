@@ -165,7 +165,8 @@ export function parseCostReduction(lines: string[] | undefined): { text: string;
 }
 
 /** „Chance on hit: Increases your attack speed by 15% for 10 sec.“ / „… Attack Power by 102 and melee attack speed by 6% for 15 sec.“ */
-export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number; ppm?: number; chance?: number; use?: boolean; rateSource?: string }
+export type { ProcBuff } from './types.ts';
+import type { ProcBuff } from './types.ts';
 
 export function parseProcBuffs(lines: string[] | undefined): ProcBuff[] {
   const out: ProcBuff[] = [];
