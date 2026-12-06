@@ -31,8 +31,8 @@ export const RACE_MODS: Record<Race, { meta: Meta; str: number; agi: number; sta
 
 /** Grund-Mana des Schamanen nach Level (Stützpunkte, dazwischen linear). */
 export const BASE_MANA = {
-  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 aus Export (3548 Mana bei 167 Int); Level 60 = 1520 laut wowsims/forever; übrige Punkte geschätzt' } as Meta,
-  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [60, 1520]] as [number, number][],
+  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 (3548 Mana bei 167 Int) und 55 = 1395 (3860 Mana bei 183 Int) aus Exporten; Level 60 = 1520 laut wowsims/forever; übrige Punkte geschätzt' } as Meta,
+  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [55, 1395], [60, 1520]] as [number, number][],
 };
 
 export const COMBAT_CONSTANTS = {
@@ -42,6 +42,14 @@ export const COMBAT_CONSTANTS = {
   baseSpellCrit: 2.3,
   /** Agilität pro 1 % Crit auf Level 60; darunter skaliert (siehe stats.ts) */
   agiPerCritAt60: 20,
+  /**
+   * Gemessen aus Mikes Exporten (Charakterfenster, Krit-Items zählen für Nahkampf und Zauber):
+   * Level 52: 92 Agi -> 5,087 % (18,09 Agi je 1 %), 167 Int -> 3,34 % (50,0 Int je 1 %)
+   * Level 55: 67 Agi -> 3,445 % (19,45), 183 Int -> 3,404 % (53,76)
+   * Die Kurve ist nicht linear; zwischen den Messpunkten und Level 60 wird interpoliert, darunter skaliert.
+   */
+  agiPerCritPoints: [[52, 18.086], [55, 19.448], [60, 20]] as [number, number][],
+  intPerSpellCritPoints: [[52, 50.0], [55, 53.763], [60, 1 / 0.0169]] as [number, number][],
   /** 0,0169 % Zauberkrit je Int auf 60 (Spieldaten PlayerExpectedStat über wowsims/forever) = 59,17 Int je 1 % */
   intPerSpellCritAt60: 1 / 0.0169,
   /** Expertise: % weniger Dodge/Parry pro Punkt (Annahme nach TBC-Logik) */

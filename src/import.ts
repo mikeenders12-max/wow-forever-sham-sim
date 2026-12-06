@@ -25,6 +25,7 @@ interface ExportData {
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
   auras?: AuraEntry[];
   meleeCrit?: number;
+  spellCritNature?: number;
   mana?: number;
   manaRegen?: { base?: number; casting?: number };
   attackSpeed?: { main?: number };
@@ -266,14 +267,22 @@ export function importExport(json: string): ImportResult {
   if (detected.imbue) all.push(`Imbue ${detected.imbue}`);
   if (detected.wellFed) all.push('Well Fed (Essen unbekannt)');
   if (all.length) warnings.push(`Beim Export aktiv: ${all.join(', ')}. Werte wurden ohne sie übernommen; im Reiter Buffs kannst du sie übernehmen.`);
-  if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export (wirken nicht in der Sim): ${detected.unknown.join(', ')}`);
   const apTotal = d.attackPower ? (d.attackPower.base ?? 0) + (d.attackPower.pos ?? 0) - (d.attackPower.neg ?? 0) : undefined;
   let totals: TotalCheck[] = [];
   if (detected.combat.length) {
+    if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export: ${detected.unknown.join(', ')}`);
     warnings.push(`Kampf-Effekte liefen beim Export (${detected.combat.join(', ')}), Werte-Abgleich übersprungen`);
-  } else if (!detected.wellFed) {
-    totals = checkTotals(profile, detected, { ap: apTotal, meleeCrit: d.meleeCrit, mana: d.mana, regen: d.manaRegen?.base, attackSpeed: d.attackSpeed?.main });
+  } else if (detected.wellFed) {
+    if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export: ${detected.unknown.join(', ')}`);
+  } else {
+    totals = checkTotals(profile, detected, { ap: apTotal, meleeCrit: d.meleeCrit, mana: d.mana, regen: d.manaRegen?.base, attackSpeed: d.attackSpeed?.main, spellCrit: d.spellCritNature });
     const bad = totals.filter((t) => !t.ok);
+    if (detected.unknown.length) {
+      const list = detected.unknown.map((n) => detected.unknownTips[n] ? `${n} („${detected.unknownTips[n]}“)` : n).join(', ');
+      warnings.push(bad.length
+        ? `Unbekannte Buffs beim Export (wirken nicht in der Sim): ${list}`
+        : `Buffs ohne Einfluss auf deine Werte (Reittier, Forever-Auren o. Ä.; AP, Krit, Mana, Regeneration und Tempo stimmen trotzdem): ${list}`);
+    }
     if (bad.length) warnings.push(`Abgleich mit dem Charakterfenster weicht ab: ${bad.map((t) => `${t.name} Spiel ${+t.game.toFixed(2)} / Sim ${+t.sim.toFixed(2)}`).join(', ')}. Ein Buff ist der Sim unbekannt oder eine Formel stimmt nicht.`);
   }
 

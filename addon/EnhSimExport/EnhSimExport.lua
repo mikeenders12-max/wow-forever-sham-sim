@@ -326,7 +326,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.6.0", debug = {} }
+  local d = { exporter = ADDON, version = "0.6.1", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")
@@ -362,6 +362,8 @@ local function collect()
       d.auras[#d.auras + 1] = {
         name = a.name, spellID = a.spellId, stacks = a.applications,
         source = a.sourceUnit, duration = a.duration, left = left and math.floor(left + 0.5) or nil,
+        -- Tooltip-Text, damit die Sim auch neue Forever-Buffs einordnen kann
+        tip = tooltipLines(scan.SetUnitAura, "player", i, "HELPFUL"),
       }
     end
   end

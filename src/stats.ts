@@ -63,12 +63,20 @@ export function rankAt<T extends { level: number }>(ranks: T[], level: number, m
   return best;
 }
 
+/** Unter dem ersten Messpunkt: alte Classic-Skalierung, an den Messpunkt angeschlossen */
+function critCurve(points: [number, number][], at60: number, level: number): number {
+  const [l0, v0] = points[0];
+  const scale = (l: number) => at60 * (0.25 + (0.75 * l) / 60);
+  if (level < l0) return scale(level) * (v0 / scale(l0));
+  return lerpTable(points, level);
+}
+
 export function agiPerCrit(level: number): number {
-  return C.agiPerCritAt60 * (0.25 + (0.75 * level) / 60);
+  return critCurve(C.agiPerCritPoints, C.agiPerCritAt60, level);
 }
 
 export function intPerSpellCrit(level: number): number {
-  return C.intPerSpellCritAt60 * (0.25 + (0.75 * level) / 60);
+  return critCurve(C.intPerSpellCritPoints, C.intPerSpellCritAt60, level);
 }
 
 /** Mana pro Sekunde aus Willenskraft (außerhalb der 5-Sekunden-Regel): bis 50 Wille Spi/4, darüber 6,25 + Spi/8 */

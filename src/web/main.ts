@@ -632,7 +632,9 @@ function exportBuffsBox(): string {
   return `<h4>Beim Export aktiv</h4>
     <p class="hint">Du musst vor dem Export keine Buffs mehr entfernen: Grundwerte und Gear werden ohne Buffs übernommen.
     ${names.length ? `Erkannt: <b>${esc(names.join(', '))}</b>.` : 'Keine Buffs erkannt.'}
-    ${eb.unknown.length ? ` <span class="warn">Unbekannt (wirken nicht in der Sim): ${esc(eb.unknown.join(', '))}</span>` : ''}</p>
+    ${eb.unknown.length ? (eb.totals.length && eb.totals.every((t) => t.ok)
+      ? ` Ohne Einfluss auf deine Werte: ${esc(eb.unknown.join(', '))}.`
+      : ` <span class="warn">Unbekannt (wirken nicht in der Sim): ${esc(eb.unknown.join(', '))}</span>`) : ''}</p>
     ${names.length ? '<button id="take-export-buffs">Diese Buffs zur Sim hinzufügen</button>' : ''}
     ${totals}`;
 }

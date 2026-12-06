@@ -67,8 +67,10 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 
 ### Offene Abweichung
 
-- **Zauberkrit:** war Sim 10,33 % gegen Spiel 12,64 %. Mit Fix 11 (Item-Krit gilt auch für Zauber) jetzt rund 12,4 %.
-  Der Rest (≈ 0,2 %) liegt vermutlich an der Int-Skalierung unter Level 60. **Prüfung siehe Abschnitt 4, Test A.**
+- **Zauberkrit:** war Sim 10,33 % gegen Spiel 12,64 %. Mit Fix 11 (Item-Krit gilt auch für Zauber) rund 12,4 %; seit dem
+  Export auf Level 55 (6. Dezember) sind Agi- und Int-Krit-Kurve an zwei Leveln gemessen. Jetzt stimmen Nahkampf- und
+  Zauberkrit auf 52 und 55 exakt (±0,01 %). Das Verhältnis Int/Agi je 1 % ist auf beiden Leveln 2,764, das passt zu
+  „Item-Krit zählt für alles“. Test A ist damit nicht mehr nötig.
 
 ---
 
@@ -154,10 +156,10 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Grundwerte andere Level | linear zwischen 1, 52 und 60 | 🔴 | Für andere Level/Twinks ungenau; dein Export überschreibt sie |
 | Rassenboni | Classic | 🟡 | Skyborne geschätzt 🔴 |
 | AP-Formel | 2·Level + 2·Str − 20 + Int | ✅ | Charakterfenster exakt |
-| Agi pro 1 % Krit | 20 auf 60, auf 52 = 18 | ✅ auf 52 | Andere Level: lineare Skalierung 🔴 |
-| Int pro 1 % Zauberkrit | 59,2 auf 60 (0,0169 % je Int), darunter skaliert | 📜 auf 60 | Spieldaten; Rest-Abweichung 0,2 % auf 52, siehe oben |
+| Agi pro 1 % Krit | 18,09 auf 52, 19,45 auf 55, 20 auf 60 | ✅ auf 52 und 55 | aus deinen Exporten; unter 52 skaliert 🔴 |
+| Int pro 1 % Zauberkrit | 50,0 auf 52, 53,76 auf 55, 59,2 auf 60 | ✅ auf 52 und 55, 📜 auf 60 | aus deinen Exporten bzw. Spieldaten |
 | Grund-Zauberkrit / Grund-Nahkampfkrit | 2,3 % / 1,7 % | 📜 / 🟡 | Zauberkrit aus den Forever-Spieldaten |
-| Grund-Mana | 1323 auf 52, 1520 auf 60 | ✅ / 📊 | übrige Level geschätzt 🔴 |
+| Grund-Mana | 1323 auf 52, 1395 auf 55, 1520 auf 60 | ✅ / 📊 | übrige Level geschätzt 🔴 |
 | Mana aus Int | 20 + 15 je Int über 20 | ✅ | |
 | Mana-Regeneration | Spi/8 + 6,25 /s (über 50 Wille), Spi/4 darunter | ✅ 📊 | EV-0253 |
 | Mindfulness 3/3, Improved Stormstrike | 50 % Regeneration beim Zaubern | ✅ | Tooltip |
@@ -213,7 +215,7 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Flurry 5/5 | +30 % Tempo, 3 Ladungen; Schläge und Windfury-Weapon-Treffer verbrauchen (max. 1 je 0,5 s), auch bei Verfehlen | ✅ 📊 | EV-0010 |
 | Maelstrom Weapon | 6 + 1 je Rang Procs/min (Rang 1: 6), −20 % Zauberzeit/Mana je Stapel, 5 Stapel, 30 s | ✅ 📜 📊 | EV-0009 für 5/5 |
 | Maelstrom aus Windfury-Totem-Treffern | nein | 📊 | |
-| Maelstrom-Hotfix (Zauber-Hit, LB-Schaden) | 1/3/5/7/9 %, 3–15 % je Stapel | 📜 | Blizzard-Entwicklernotizen, im Spiel noch nicht bestätigt |
+| Maelstrom-Hotfix (Zauber-Hit, LB-Schaden) | 1/3/5/7/9 %, 3–15 % je Stapel | ✅ Hit / 📜 Schaden | Zauber-Hit im Export vom 6.12. bestätigt (5 → 6 % mit 1/5); LB-Schaden noch per Log prüfen |
 | Elemental Devastation 3/3 | +9 % Nahkampfkrit 10 s nach Zauberkrit | ✅ | |
 | Elemental Focus | 10 % Clearcasting | ✅ | |
 | Convection, Shamanistic Focus, Reverberation, Thundering Strikes, Mental Dexterity/Quickness, Ancestral Knowledge, Elemental Weapons, Tidal Focus, Mindfulness | Tooltip-Werte | ✅ | |
@@ -288,11 +290,11 @@ lohnt ein Blick in den Buff-Tooltip, wenn du sie bekommst.
 
 Diese Tests dauern je ein bis zwei Minuten und klären die wichtigsten 🔴-Punkte.
 
-**Test A – Zauberkrit (offene Abweichung):** Charakterfenster, Reiter mit Zauberkrit öffnen, Wert notieren.
+**Test A – Zauberkrit (erledigt am 6.12. durch den Export auf Level 55):** Charakterfenster, Reiter mit Zauberkrit öffnen, Wert notieren.
 Dann die **Azurite Fists** (1 % Krit) ausziehen. Sinkt der Zauberkrit um 1 %, zählen Krit-Items in Forever auch für Zauber.
 Sinkt er nicht, liegt es an Int. Schick mir beide Werte.
 
-**Test B – Maelstrom-Hotfix:** Neuer `/enhexport` (Buffs dürfen aktiv sein). Im Export steht dann `spellHit`. Mit Maelstrom 1/5 muss er von 5 auf 6 steigen,
+**Test B – Maelstrom-Hotfix (erledigt am 6.12.: spellHit 6 im Export, Hotfix ist live):** Neuer `/enhexport` (Buffs dürfen aktiv sein). Im Export steht dann `spellHit`. Mit Maelstrom 1/5 muss er von 5 auf 6 steigen,
 wenn der Hotfix live ist. Zusätzlich den Talent-Tooltip ansehen.
 
 **Test C – Totem-Ränge:** Sobald du Strength of Earth Rang 4 lernst (Trainer oder Tafel), Tooltip ansehen oder neu exportieren.
