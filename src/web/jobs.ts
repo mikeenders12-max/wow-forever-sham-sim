@@ -8,7 +8,7 @@ import { optimizeRotation } from '../optimize.ts';
 import { simulate } from '../sim.ts';
 import type { Encounter, Profile, Stats } from '../types.ts';
 import { gearFromExport, simWeaponUpgrades, suggestUpgrades, weightsFromSim, type ItemWeights, type SlotUpgrades, type UpgradeOptions } from '../upgrades.ts';
-import { statWeights } from '../weights.ts';
+import { refDpsPerPoint, statWeights } from '../weights.ts';
 
 /** Ziel: DPS auf ±0,05 % genau (95 %) */
 export const MAX_REL_ERR = 0.0005;
@@ -70,7 +70,7 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
         progress('Stat Weights für dieses Szenario rechnen …');
         const r = statWeights(job.profile, job.enc, job.iter, 1, { onProgress: (n) => { if (n % 500 === 0) progress(`Stat Weights: ${n0(n)} von ${n0(job.iter)} Durchläufen`); } });
         w = weightsFromSim(r.weights);
-        dpsPerAp = r.weights.find((x) => x.stat === 'ap')?.dpsPerPoint ?? 0;
+        dpsPerAp = refDpsPerPoint(r.weights);
       }
       if (dpsPerAp > 0) w = { ...w, procDps: 1 / dpsPerAp, procPpm: job.profile.weaponProcPpm ?? 1, weaponSpeed: job.profile.weapon.speed };
       const gear: Record<string, { link?: string; tooltip?: string[] }> = {};
