@@ -197,6 +197,7 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
   let weaponBonusDamage = 0;
   let wfTotem = false;
   let meleeHaste = 1;
+  let buffSpellHaste = 1;
   let manaPotion: { min: number; max: number } | undefined;
   let manaRune: { min: number; max: number } | undefined;
   for (const d of defs) {
@@ -205,6 +206,7 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
     sum(d.stats);
     if (d.statMultiplier) mult *= d.statMultiplier;
     if (d.meleeHaste) meleeHaste *= 1 + d.meleeHaste;
+    if (d.spellHaste) buffSpellHaste *= 1 + d.spellHaste;
     if (d.weaponDamage) weaponBonusDamage = Math.max(weaponBonusDamage, d.weaponDamage); // nur ein Stein gleichzeitig
     if (d.special === 'windfuryTotem') wfTotem = true;
   }
@@ -275,7 +277,7 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: spiritRegen(spi),
       weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, manaRune, meleeHaste, statMult: mult,
-      spellHaste: 1 + ((profile.gear.haste ?? 0)) / 100,
+      spellHaste: buffSpellHaste * (1 + (profile.gear.haste ?? 0) / 100),
     },
   };
 }

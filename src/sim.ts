@@ -557,7 +557,7 @@ class Fight {
         const red = Math.min(1, TE.maelstromReductionPerStack * this.mwStacks);
         const cost = r.mana * (1 - TE.convectionPerRank * this.tal('convection')) * (1 - red);
         if (!this.spend(this.red('lightningBolt', this.ccCost(cost)))) return false;
-        const spellHaste = t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1;
+        const spellHaste = this.s.spellHaste * (t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1);
         const castTime = (r.cast * (1 - red)) / spellHaste;
         let mult = 1 + TE.concussionPerRank * this.tal('concussion');
         mult *= 1 + (TE.maelstromBoltDmgPerStack[this.tal('maelstromWeapon')] ?? 0) * this.mwStacks;

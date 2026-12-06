@@ -100,6 +100,22 @@ Forever-Spieldaten (Talente, Zauber, Hotfix-Stand) und die Elementar-Kampflogs v
 | Rotation | Lightning Mastery, Berserking, Searing Totem, Flame Shock (wenn aus), Chain Lightning (wenn bereit), Lightning Bolt | 🔴 | Varianten im Vergleichstool; die beste wird genommen |
 | Talente Level 60 | wowsims-Vorgabe `5500331023001351-05500001-053` (51 Punkte) | 📜 | ohne Legacy-Bonuspunkte, Enh-Vergleich ebenso |
 
+### Leveln 55 bis 60: Elementar gegen Verstärkung (Mikes Export vom 6. Dezember)
+
+Werkzeug: `node tools/leveling-spec.ts <export.json>`. Gegner auf eigenem Level, Questen = 10 Mobs am Stück mit 4 s Laufweg
+und Trinken am Ende, ohne Weltbuffs und Verbrauchsgüter. Verstärkung mit Mikes Talenten, Elementar mit dem 51-Punkte-Build.
+„Bestes Gear“ = Gear-Optimierer über angelegte Items, Taschen und Bank. Ab Level 56 Lightning Bolt Rang 10 und Chain Lightning
+Rang 4 vom Lehrer angenommen 🔴. Elementar: beste Rotationsvariante je Szenario (beim Questen nur Lightning Bolt, ohne Searing).
+
+| Level | Questen Mobs/h Enh / Ele (bestes Gear) | Ele mit Enh-Gear | Elite DPS Enh / Ele | Dungeon-Boss 3 min Enh / Ele |
+|---|---|---|---|---|
+| 55 | 207 / 206 | 178 | 344 / 372 | 252 / 258 |
+| 58 | 193 / 199 | 161 | 340 / 423 | 253 / 253 |
+| 60 | 182 / 191 | 150 | 340 / 441 | 253 / 260 |
+
+Nicht abgebildet 🔴: erlittener Schaden und Essenspausen (Elementar tötet viele Mobs auf Distanz), Zauberverzögerung durch
+Treffer, mehrere Mobs gleichzeitig.
+
 ### Vergleich Elementar gegen Verstärkung auf Level 60
 
 Werkzeug: `node tools/compare-ele-enh.ts` (mit `--vor-hotfix` für den Stand vor dem 5. Dezember).
@@ -242,7 +258,7 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Grace of Air R1 | 49 | ✅ (Classic hätte 43) |
 | Grace of Air R2 / R3 | 67 / 77 | 🔴 (Classic, aber R1 wurde in Forever geändert) |
 | Mana Spring | 10/15/20/25 mp5 | 🟡 |
-| Warchief's Blessing | +15 % Nahkampftempo, +10 mp5 | ✅ |
+| Warchief's Blessing | +15 % Nahkampf- **und Zaubertempo**, +10 mp5 | ✅ / 🟡 | Zaubertempo abgeleitet: Export 6. Dez. zeigt Lightning Bolt 2,2 s statt 2,5 s, Rang 1 1,3 statt 1,5 s |
 | Andere Klassen-Buffs, Weltbuffs, Elixiere, Essen, Tränke | Classic-Werte | 🟡 |
 
 Forever hat viele Klassen überarbeitet. Bei Buffs anderer Klassen (Battle Shout, Blessing of Might, Mark of the Wild …)
