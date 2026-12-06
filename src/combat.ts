@@ -101,8 +101,9 @@ export function spellHitChance(attackerLevel: number, targetLevel: number, spell
  * Mittlere Schadensminderung von Zaubern durch die Level-Resistenz eines höheren Ziels (Classic):
  * 8 Resistenz je Level Unterschied, Ø Minderung = 0,75 · R / (5 · Angreiferlevel). Boss +3 auf 60: 24 -> 6 %.
  * Gilt für Direktschaden (keine DoT-Ticks); gleichstufige und niedrigere Mobs: 0.
+ * resistanceReduction: Senkung der Resistenz (Forever-Curse of the Elements: -75 auf alle Schulen).
  */
-export function levelResistReduction(attackerLevel: number, targetLevel: number): number {
-  const r = Math.max(0, 8 * (targetLevel - attackerLevel));
+export function levelResistReduction(attackerLevel: number, targetLevel: number, resistanceReduction = 0): number {
+  const r = Math.max(0, 8 * (targetLevel - attackerLevel) - resistanceReduction);
   return clamp((0.75 * r) / (5 * Math.max(1, attackerLevel)), 0, 0.75);
 }

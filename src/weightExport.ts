@@ -1,7 +1,7 @@
 /**
  * Stat Weights zum Kopieren: Punkt als Dezimalzeichen (US-Notation), für Pawn und unser Addon.
  */
-import type { WeightResult } from './weights.ts';
+import { refDpsPerPoint, type WeightResult } from './weights.ts';
 
 const US = (x: number, d = 3) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d).replace(/\.?0+$/, '') || '0';
 
@@ -37,7 +37,7 @@ export function weightsPawn(w: WeightResult[], name = 'EnhSim Forever'): string 
  * Enthält die Weights relativ zu 1 AP, DPS je AP, Grund-DPS, Proc-Rate und Szenario.
  */
 export function weightsAddon(w: WeightResult[], o: { baseDps: number; level: number; scenario: string; ppm?: number }): string {
-  const dpsPerAp = w.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 0;
+  const dpsPerAp = refDpsPerPoint(w);
   const head = [`lvl=${o.level}`, `dps=${US(o.baseDps, 2)}`, `dpsap=${US(dpsPerAp, 5)}`, `ppm=${US(o.ppm ?? 1, 2)}`, `scen=${o.scenario.replace(/[;=]/g, ' ')}`];
   return `ENHSIM1;${[...head, ...sorted(w).map((r) => `${r.stat}=${US(Math.max(0, r.perAp))}`)].join(';')}`;
 }

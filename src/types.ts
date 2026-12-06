@@ -77,14 +77,36 @@ export interface Weapon {
 }
 
 export type KnownRankKey =
-  | 'earthShock' | 'flameShock' | 'lightningBolt' | 'lightningShield' | 'searingTotem' | 'fireNova'
+  | 'earthShock' | 'flameShock' | 'lightningBolt' | 'chainLightning' | 'lightningShield' | 'searingTotem' | 'fireNova'
   | 'rockbiter' | 'windfuryWeapon' | 'windfuryTotem' | 'flametongue'
   | 'strengthOfEarth' | 'graceOfAir' | 'manaSpring';
 
 export type Imbue = 'none' | 'rockbiter' | 'flametongue' | 'windfury';
 
+export type Spec = 'enhancement' | 'elemental';
+
+/** Einstellungen der Elementar-Rotation */
+export interface EleOptions {
+  /** Chain Lightning außerhalb von Lightning Mastery nutzen, solange Mana über diesem Anteil (0..1); 0 = immer, 1 = nie */
+  clMinMana?: number;
+  /** In Lightning Mastery: 'chainLightning' spammen (keine Abklingzeit) oder 'lightningBolt' */
+  lmSpell?: 'chainLightning' | 'lightningBolt';
+  /** Flame Shock aufrechterhalten */
+  flameShock?: boolean;
+  /** Searing Totem stellen */
+  searingTotem?: boolean;
+  /** Unter diesem Mana-Anteil (0..1) Lightning Bolt zwei Ränge tiefer zaubern; 0 = aus */
+  downrankBelow?: number;
+}
+
 export interface Profile {
   name?: string;
+  /** Spezialisierung: Verstärkung (Nahkampf, Standard) oder Elementar (Zauber aus der Distanz) */
+  spec?: Spec;
+  /** Nur Elementar: Rotationseinstellungen */
+  ele?: EleOptions;
+  /** Flacher Bonusschaden auf Lightning Bolt und Chain Lightning (Totem of the Storm: 33) */
+  lightningBonus?: number;
   level: number;
   race: Race;
   /** Optional: nackte Grundwerte aus dem Spiel (Addon-Export). Überschreibt die geschätzte Tabelle. */
@@ -155,6 +177,8 @@ export interface Encounter {
   drinkManaPerSec?: number;
   /** Raid-Instanz: Weltbuffs wirken nicht */
   raid?: boolean;
+  /** Curse of the Elements auf dem Ziel (Forever, Spieldaten 1311680): alle Magieschulen +10 % Schaden, Resistenzen -75 */
+  curseOfElements?: boolean;
   /** Gegnertyp (für Items wie „+X gegen Untote“) */
   creatureType?: CreatureType;
   /** Kampf in Wald-/Graslandgebiet (Forever-Items mit verdreifachtem Effekt) */

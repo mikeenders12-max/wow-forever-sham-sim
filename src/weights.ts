@@ -38,7 +38,7 @@ export interface WeightResult {
   /** DPS pro 1 Punkt */
   dpsPerPoint: number;
   stdErr: number;
-  /** Relativ zu 1 AP */
+  /** Relativ zu 1 AP (Elementar: relativ zu 1 Zauberschaden) */
   perAp: number;
 }
 
@@ -52,6 +52,12 @@ function withStat(profile: Profile, stat: WeightStat, delta: number): Profile {
   return { ...profile, gear };
 }
 
+/** DPS je Punkt des Bezugswerts (AP bzw. Zauberschaden), der Wert mit perAp = 1 */
+export const refDpsPerPoint = (w: WeightResult[]): number => w.find((r) => r.perAp === 1)?.dpsPerPoint ?? 0;
+
+/** Bezugswert der Gewichte: AP für Verstärkung, Zauberschaden für Elementar */
+export const weightRefStat = (p: Profile): WeightStat => (p.spec === 'elemental' ? 'spellPower' : 'ap');
+
 export interface WeightPrecision {
   /** Bis jeder Wert auf ±max(absAp, relAp·Wert) AP genau ist (95 %), höchstens `iterations` */
   target?: { absAp: number; relAp: number; minIter?: number };
@@ -60,6 +66,7 @@ export interface WeightPrecision {
 
 export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1, prec: WeightPrecision = {}): { baseDps: number; weights: WeightResult[]; iterations: number } {
   const baseStats = computeStats(profile, enc).stats;
+  const refStat = weightRefStat(profile);
   const entries = Object.entries(WEIGHT_DELTAS) as [WeightStat, number][];
   const variants = entries.map(([stat, delta]) => {
     const p = withStat(profile, stat, delta);
@@ -75,7 +82,7 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
       const unit = v.stat === 'expertise' ? 1 / COMBAT_CONSTANTS.expertisePerPoint : 1;
       return { stat: v.stat, delta: v.delta, dpsPerPoint: (mean / v.delta) * unit, stdErr: (sd / Math.sqrt(n) / v.delta) * unit, perAp: 0 };
     });
-    const ap = res.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
+    const ap = res.find((r) => r.stat === refStat)?.dpsPerPoint ?? 1;
     for (const r of res) r.perAp = ap > 0 ? r.dpsPerPoint / ap : 0;
     return res;
   };
@@ -91,7 +98,7 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
     n++;
     if ((prec.target || prec.onProgress) && n % 250 === 0) {
       const res = finish();
-      const ap = res.find((r) => r.stat === 'ap')?.dpsPerPoint ?? 1;
+      const ap = res.find((r) => r.stat === refStat)?.dpsPerPoint ?? 1;
       let worst = 0;
       let done = true;
       for (const r of res) {

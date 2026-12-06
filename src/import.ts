@@ -209,7 +209,7 @@ export function importExport(json: string): ImportResult {
 
   // Höchster gelernter Rang je Spell
   const RANK_NAMES: Record<string, KnownRankKey> = {
-    'Earth Shock': 'earthShock', 'Flame Shock': 'flameShock', 'Lightning Bolt': 'lightningBolt',
+    'Earth Shock': 'earthShock', 'Flame Shock': 'flameShock', 'Lightning Bolt': 'lightningBolt', 'Chain Lightning': 'chainLightning',
     'Lightning Shield': 'lightningShield', 'Searing Totem': 'searingTotem', 'Fire Nova': 'fireNova',
     'Rockbiter Weapon': 'rockbiter', 'Windfury Weapon': 'windfuryWeapon', 'Windfury Totem': 'windfuryTotem',
     'Flametongue Weapon': 'flametongue',
