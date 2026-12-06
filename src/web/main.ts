@@ -12,6 +12,8 @@ import { COMBAT_CONSTANTS, TALENTS } from '../data/shaman.ts';
 import { makeEncounter, type EncounterPreset } from '../encounters.ts';
 import { applyGear, GEAR_SLOTS, parseItem, refreshItem, SLOT_LABELS, slotsFor, type Equipped, type GearItem, type GearOptResult, type GearSlot } from '../gear.ts';
 import { importExport } from '../import.ts';
+import { buffLabel, type TotalCheck } from '../exportBuffs.ts';
+import { OWN_TOTEM_RANK } from '../stats.ts';
 import type { RotationCandidate } from '../optimize.ts';
 import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, simulateLog, type LogEntry, type SimSummary } from '../sim.ts';
 import type { CreatureType, Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
@@ -106,6 +108,8 @@ interface State {
   enc: EncSettings;
   accuracy: number;
   importWarnings: string[];
+  /** Beim Export aktive Buffs und Abgleich der Gesamtwerte */
+  exportBuffs?: { buffs: string[]; consumables: string[]; imbue?: Imbue; wellFed: boolean; unknown: string[]; totals: TotalCheck[] };
   tab: string;
   up: { lookahead: number; minQuality: number; includeRaids: boolean; includeClassic: boolean };
 }
@@ -140,6 +144,7 @@ function fromExport(json: string, keep?: State): State {
     enc: keep?.enc ?? encDefaults('questen', p.level, 0),
     accuracy: keep?.accuracy ?? MAX_ACC,
     importWarnings: r.warnings,
+    exportBuffs: { buffs: r.detected.buffs, consumables: r.detected.consumables, imbue: r.detected.imbue, wellFed: r.detected.wellFed, unknown: r.detected.unknown, totals: r.totals },
     tab: keep?.tab ?? 'kampf',
     up: keep?.up ?? { lookahead: 0, minQuality: 2, includeRaids: false, includeClassic: true },
   };
@@ -559,7 +564,7 @@ function tabBuffs(): string {
   }
   for (const [k, d] of Object.entries(CONSUMABLES)) all.push([k, d, 'consumables']);
   const active = new Set([...state.profile.buffs, ...state.profile.consumables]);
-  return cats.map((cat) => {
+  return exportBuffsBox() + cats.map((cat) => {
     const groups = new Map<string, [string, BuffDef, 'buffs' | 'consumables'][]>();
     for (const e of all.filter(([, d]) => d.cat === cat)) {
       const g = e[2] === 'buffs' ? e[0] : e[1].group ?? e[0];
@@ -573,7 +578,8 @@ function tabBuffs(): string {
       if (list.length === 1) {
         const [id, d, where] = list[0];
         if (RANKED_BUFFS[id]) {
-          const r = resolveBuff(id, lvl);
+          const own = OWN_TOTEM_RANK[id] ? state.profile.knownRanks?.[OWN_TOTEM_RANK[id]] : undefined;
+          const r = resolveBuff(id, lvl, own);
           const rank = /R(\d+)$/.exec(r.def!.name)?.[1];
           const info = r.tooLow ? `erst ab Level ${r.def!.minLevel}` : `Level ${lvl}: Rang ${rank}${buffStatsText(r.def!) ? `, ${buffStatsText(r.def!)}` : ''}`;
           return `<label class="c"><input type="checkbox" data-buff="${id}" data-where="buffs" ${active.has(id) ? 'checked' : ''}><span>${esc(rankedName(id))} <small class="${r.tooLow ? 'warn' : 'hint'}">${esc(info)}</small></span></label>`;
@@ -586,6 +592,24 @@ function tabBuffs(): string {
         <option value="">keins</option>${list.map(([id, d]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(d.name)}${d.minLevel > lvl ? ` · erst ab ${d.minLevel}` : ''}</option>`).join('')}</select></label>`;
     }).join('')}</div>`;
   }).join('') + '<p class="hint">Buffs mit Rängen nehmen automatisch den höchsten Rang, den es auf deinem Level gibt. Werte sind Classic-Werte, solange Forever-Tooltips fehlen.</p>';
+}
+
+/** Kasten „Beim Export aktiv“ mit Übernehmen-Knopf und Abgleich Spiel/Sim */
+function exportBuffsBox(): string {
+  const eb = state.exportBuffs;
+  if (!eb) return '';
+  const names = [...eb.buffs, ...eb.consumables].map(buffLabel);
+  if (eb.imbue) names.push(`Imbue: ${eb.imbue[0].toUpperCase()}${eb.imbue.slice(1)}`);
+  if (eb.wellFed) names.push('Well Fed (welches Essen, sagt das Spiel nicht)');
+  const totals = eb.totals.length
+    ? `<table class="tl"><tr><th>Charakterfenster</th><th>Spiel</th><th>Sim</th><th></th></tr>${eb.totals.map((t) => `<tr><td>${esc(t.name)}</td><td>${fmt(t.game, 2)}</td><td>${fmt(t.sim, 2)}</td><td class="${t.ok ? 'ok' : 'warn'}">${t.ok ? '✓' : 'weicht ab'}</td></tr>`).join('')}</table>`
+    : '';
+  return `<h4>Beim Export aktiv</h4>
+    <p class="hint">Du musst vor dem Export keine Buffs mehr entfernen: Grundwerte und Gear werden ohne Buffs übernommen.
+    ${names.length ? `Erkannt: <b>${esc(names.join(', '))}</b>.` : 'Keine Buffs erkannt.'}
+    ${eb.unknown.length ? ` <span class="warn">Unbekannt (wirken nicht in der Sim): ${esc(eb.unknown.join(', '))}</span>` : ''}</p>
+    ${names.length ? '<button id="take-export-buffs">Diese Buffs zur Sim hinzufügen</button>' : ''}
+    ${totals}`;
 }
 
 const UP_SLOT: Record<string, string> = {
@@ -626,7 +650,7 @@ function tabDungeon(): string {
 
 function tabImport(): string {
   return `
-    <p>Im Spiel <code>/enhexport</code> eingeben, im Fenster Strg+A und Strg+C, dann hier einfügen. Addon 0.4 exportiert auch Taschen und Bank (Bank einmal öffnen).</p>
+    <p>Im Spiel <code>/enhexport</code> eingeben, im Fenster Strg+A und Strg+C, dann hier einfügen. Addon 0.4 exportiert auch Taschen und Bank (Bank einmal öffnen). Buffs, Elixiere und Imbue dürfen aktiv sein, sie werden erkannt und herausgerechnet.</p>
     <textarea id="import-text" rows="8" placeholder='{"exporter":"EnhSimExport", …}'></textarea>
     ${chk('import-keep', 'Buffs und Kampfeinstellungen behalten', true)}
     <button id="import-go">Importieren</button>
@@ -795,6 +819,20 @@ function onClick(e: Event) {
     }
     case 'reset':
       state = fromExport(JSON.stringify(defaultExport)); return changed({ controls: true });
+    case 'take-export-buffs': {
+      const eb = state.exportBuffs;
+      if (!eb) return;
+      // Dazunehmen statt ersetzen: eigene Totems stehen beim Export meist nicht, gehören aber in den Kampf.
+      // Verbrauchsgüter derselben Gruppe (z. B. anderes Agi-Elixier) werden ersetzt.
+      for (const id of eb.buffs) if (!state.profile.buffs.includes(id)) state.profile.buffs.push(id);
+      for (const id of eb.consumables) {
+        const g = CONSUMABLES[id]?.group;
+        state.profile.consumables = state.profile.consumables.filter((x) => !g || CONSUMABLES[x]?.group !== g);
+        state.profile.consumables.push(id);
+      }
+      if (eb.imbue) state.profile.imbue = eb.imbue;
+      return changed({ controls: true });
+    }
   }
   if (el.dataset.rot && rotations) {
     state.profile.rotation = rotations[Number(el.dataset.rot)].rotation;

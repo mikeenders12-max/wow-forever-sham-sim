@@ -66,7 +66,7 @@ gerechnet (Web Worker). Dazu Stat Weights, Caps gegen den gewählten Gegner, Rot
 
 1. Ordner `addon/EnhSimExport` nach `World of Warcraft/_classic_.../Interface/AddOns/` kopieren
    (falls das Addon als „veraltet“ gilt: Interface-Nummer in der `.toc` anpassen).
-2. Im Spiel **ohne Buffs, Elixiere und Imbue** `/enhexport` eingeben, Text mit Strg+A, Strg+C kopieren, in `export.txt` speichern.
+2. Im Spiel `/enhexport` eingeben (Buffs, Elixiere und Imbue dürfen aktiv sein, sie werden erkannt und herausgerechnet), Text mit Strg+A, Strg+C kopieren, in `export.txt` speichern.
 3. `node src/cli.ts --import export.txt > profiles/mein-schamane.json`
 
 Optional zum Kalibrieren der Formeln: `/combatlog` einschalten, ein paar Kämpfe machen, `Logs/WoWCombatLog.txt` bereitstellen.

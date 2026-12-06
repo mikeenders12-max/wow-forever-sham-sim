@@ -111,7 +111,7 @@ export function isRaid(enc?: Pick<Encounter, 'raid'>): boolean {
 }
 
 /** Gerankte eigene Totems -> Schlüssel in profile.knownRanks */
-const OWN_TOTEM_RANK: Record<string, KnownRankKey> = { strengthOfEarth: 'strengthOfEarth', graceOfAir: 'graceOfAir', manaSpring: 'manaSpring' };
+export const OWN_TOTEM_RANK: Record<string, KnownRankKey> = { strengthOfEarth: 'strengthOfEarth', graceOfAir: 'graceOfAir', manaSpring: 'manaSpring' };
 
 export function activeBuffDefs(profile: Profile, enc?: Pick<Encounter, 'raid'>): { defs: BuffDef[]; warnings: string[] } {
   const defs: BuffDef[] = [];

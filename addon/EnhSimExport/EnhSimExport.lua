@@ -1,5 +1,6 @@
 -- EnhSim Export: /enhexport öffnet ein Fenster mit JSON zum Kopieren (Strg+A, Strg+C).
--- Bitte ohne Buffs, Elixiere und Weapon-Imbue exportieren, dann stimmen Grund- und Gear-Werte.
+-- Buffs, Elixiere und Imbue dürfen aktiv sein: die Sim nimmt Grundwerte ohne grüne Boni und Gear aus den Tooltips;
+-- aktive Auren werden mitgeschickt, erkannt und gegen das Charakterfenster geprüft.
 -- Jede API wird mit pcall abgefragt, damit eine fehlende Funktion den Export nicht abbricht.
 
 local ADDON = "EnhSimExport"
@@ -325,7 +326,7 @@ local SLOTS = {
 }
 
 local function collect()
-  local d = { exporter = ADDON, version = "0.5.0", debug = {} }
+  local d = { exporter = ADDON, version = "0.6.0", debug = {} }
   local build = safeAll(GetBuildInfo)
   d.client = { version = build[1], build = build[2], date = build[3], interface = build[4] }
   d.level = safe(UnitLevel, "player")
@@ -357,7 +358,11 @@ local function collect()
     for i = 1, 40 do
       local a = safe(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
       if type(a) ~= "table" then break end
-      d.auras[#d.auras + 1] = { name = a.name, spellID = a.spellId, stacks = a.applications }
+      local left = (a.expirationTime and a.expirationTime > 0 and GetTime) and (a.expirationTime - GetTime()) or nil
+      d.auras[#d.auras + 1] = {
+        name = a.name, spellID = a.spellId, stacks = a.applications,
+        source = a.sourceUnit, duration = a.duration, left = left and math.floor(left + 0.5) or nil,
+      }
     end
   end
   d.health = safe(UnitHealthMax, "player")
@@ -397,7 +402,7 @@ local function collect()
     end
   end
   local mh = safeAll(GetWeaponEnchantInfo)
-  d.weaponEnchant = { hasMain = mh[1], mainId = mh[4], hasOff = mh[5], offId = mh[8] }
+  d.weaponEnchant = { hasMain = mh[1], mainLeft = mh[2] and math.floor(mh[2] / 1000) or nil, mainId = mh[4], hasOff = mh[5], offId = mh[8] }
   return d
 end
 

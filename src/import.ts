@@ -1,9 +1,11 @@
 /**
  * Wandelt den JSON-Text aus dem Addon (/enhexport) in ein Sim-Profil um.
- * Exportiere am besten ohne Buffs, Elixiere und Imbue, dann ist „Gear = Gesamt − Grundwert“ exakt.
+ * Buffs, Elixiere und Imbue dürfen beim Export aktiv sein: Grundwerte = Gesamt − grüner Bonus (UnitStat),
+ * Gear-Werte kommen aus den Item-Tooltips. Aktive Buffs werden erkannt (siehe exportBuffs.ts).
  */
 import { applyItemRate } from './data/procRates.ts';
 import { COMBAT_CONSTANTS, TALENTS } from './data/shaman.ts';
+import { buffLabel, checkTotals, detectBuffs, type AuraEntry, type DetectedBuffs, type TotalCheck } from './exportBuffs.ts';
 import { GEAR_SLOTS, gearStats, parseItem, type Equipped, type GearItem, type GearSlot } from './gear.ts';
 import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponProc, WeaponType } from './types.ts';
 
@@ -21,7 +23,12 @@ interface ExportData {
   gear?: Record<string, { link?: string; tooltip?: string[] }>;
   talents?: { name?: string; talents?: ExportTalent[] }[];
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
-  auras?: (string | { name?: string })[];
+  auras?: AuraEntry[];
+  meleeCrit?: number;
+  mana?: number;
+  manaRegen?: { base?: number; casting?: number };
+  attackSpeed?: { main?: number };
+  weaponEnchant?: { hasMain?: boolean; mainId?: number; mainName?: string };
   bags?: ExportBagItem[];
   bank?: ExportBagItem[];
 }
@@ -145,6 +152,10 @@ export interface ImportResult {
   bagItems: GearItem[];
   /** Tooltips der gelernten Spells, zum Abgleich der Datentabellen */
   spellTooltips: { name: string; rank?: string; text: string }[];
+  /** Beim Export aktive Buffs, Verbrauchsgüter und Imbue */
+  detected: DetectedBuffs;
+  /** Gesamtwerte Spiel vs. Sim mit den erkannten Buffs */
+  totals: TotalCheck[];
 }
 
 export function importExport(json: string): ImportResult {
@@ -152,10 +163,6 @@ export function importExport(json: string): ImportResult {
   const d = JSON.parse(json.replace(/[\u0000-\u001f]/g, " ")) as ExportData;
   const warnings: string[] = [];
   if (d.class && d.class !== 'SHAMAN') warnings.push(`Klasse ist ${d.class}, nicht Schamane`);
-  if (Array.isArray(d.auras) && d.auras.length > 0) {
-    const names = d.auras.map((a) => (typeof a === 'string' ? a : a.name)).join(', ');
-    warnings.push(`Beim Export aktive Buffs: ${names}. Gear-Werte enthalten diese Buffs.`);
-  }
 
   const race = RACE_MAP[d.race ?? ''] ?? 'skyborne';
   if (!RACE_MAP[d.race ?? '']) warnings.push(`Rasse „${d.race}“ als Skyborne übernommen`);
@@ -232,8 +239,7 @@ export function importExport(json: string): ImportResult {
   if (weapon?.procs) applyItemRate(weapon.procs, d.gear?.mainHand?.link?.match(/(?:item:)?(\d+)/)?.[1], weapon.speed);
   if (!weapon) warnings.push('Waffe konnte nicht aus dem Tooltip gelesen werden, bitte im Profil eintragen');
 
-  return {
-    profile: {
+  const profile: Profile = {
       name: `Import Level ${d.level}`,
       level: d.level ?? 60,
       race,
@@ -247,10 +253,37 @@ export function importExport(json: string): ImportResult {
       buffs: [],
       consumables: [],
       pullWithLightningBolt: true,
-    },
+  };
+  if (Object.keys(equipped).length) {
+    const items = Object.values(equipped);
+    const cond = items.flatMap((it) => it?.conditional ?? []);
+    if (cond.length) profile.conditional = cond;
+  }
+
+  // Buffs beim Export: Grund- und Gear-Werte sind davon unabhängig, wir merken sie uns nur und prüfen die Gesamtwerte
+  const detected = detectBuffs(d.auras, d.gear?.mainHand?.tooltip, d.weaponEnchant?.hasMain ? d.weaponEnchant.mainId : undefined);
+  const all = [...detected.buffs, ...detected.consumables].map(buffLabel);
+  if (detected.imbue) all.push(`Imbue ${detected.imbue}`);
+  if (detected.wellFed) all.push('Well Fed (Essen unbekannt)');
+  if (all.length) warnings.push(`Beim Export aktiv: ${all.join(', ')}. Werte wurden ohne sie übernommen; im Reiter Buffs kannst du sie übernehmen.`);
+  if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export (wirken nicht in der Sim): ${detected.unknown.join(', ')}`);
+  const apTotal = d.attackPower ? (d.attackPower.base ?? 0) + (d.attackPower.pos ?? 0) - (d.attackPower.neg ?? 0) : undefined;
+  let totals: TotalCheck[] = [];
+  if (detected.combat.length) {
+    warnings.push(`Kampf-Effekte liefen beim Export (${detected.combat.join(', ')}), Werte-Abgleich übersprungen`);
+  } else if (!detected.wellFed) {
+    totals = checkTotals(profile, detected, { ap: apTotal, meleeCrit: d.meleeCrit, mana: d.mana, regen: d.manaRegen?.base, attackSpeed: d.attackSpeed?.main });
+    const bad = totals.filter((t) => !t.ok);
+    if (bad.length) warnings.push(`Abgleich mit dem Charakterfenster weicht ab: ${bad.map((t) => `${t.name} Spiel ${+t.game.toFixed(2)} / Sim ${+t.sim.toFixed(2)}`).join(', ')}. Ein Buff ist der Sim unbekannt oder eine Formel stimmt nicht.`);
+  }
+
+  return {
+    profile,
     warnings,
     equipped,
     bagItems,
     spellTooltips: (Array.isArray(d.spells) ? d.spells : []).map((s) => ({ name: s.name, rank: s.rank, text: (s.tooltip ?? []).join(' / ') })),
+    detected,
+    totals,
   };
 }

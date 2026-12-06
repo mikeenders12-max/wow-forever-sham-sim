@@ -1,6 +1,6 @@
 # Annahmen-Liste und Code-Prüfung
 
-Stand: 5. Dezember 2026, Client 1.60.1 (Build 71139), geprüft an Mikes Troll-Schamane Level 52.
+Stand: 6. Dezember 2026, Client 1.60.1 (Build 71139), geprüft an Mikes Troll-Schamane Level 52.
 
 Diese Liste zeigt für jede Mechanik und jeden Zahlenwert der Sim, **woher er kommt** und **wie sicher er ist**.
 Ganz unten steht, wie du die unsicheren Werte im Spiel prüfen kannst und wie oft sich ein Kampflog-Abgleich lohnt.
@@ -216,7 +216,7 @@ Diese Tests dauern je ein bis zwei Minuten und klären die wichtigsten 🔴-Punk
 Dann die **Azurite Fists** (1 % Krit) ausziehen. Sinkt der Zauberkrit um 1 %, zählen Krit-Items in Forever auch für Zauber.
 Sinkt er nicht, liegt es an Int. Schick mir beide Werte.
 
-**Test B – Maelstrom-Hotfix:** Neuer `/enhexport` ohne Buffs. Im Export steht dann `spellHit`. Mit Maelstrom 1/5 muss er von 5 auf 6 steigen,
+**Test B – Maelstrom-Hotfix:** Neuer `/enhexport` (Buffs dürfen aktiv sein). Im Export steht dann `spellHit`. Mit Maelstrom 1/5 muss er von 5 auf 6 steigen,
 wenn der Hotfix live ist. Zusätzlich den Talent-Tooltip ansehen.
 
 **Test C – Totem-Ränge:** Sobald du Strength of Earth Rang 4 lernst (Trainer oder Tafel), Tooltip ansehen oder neu exportieren.
@@ -230,13 +230,15 @@ Gibt es nach einem einzigen Schlag sowohl zwei „Windfury Attack“ als auch ei
 
 ### So nimmst du auf
 
-1. **Frischen Export machen:** `/enhexport` ohne Buffs, Text kopieren. So kennt die Sim genau dein Gear in diesem Log.
+1. **Frischen Export machen:** `/enhexport`, Text kopieren. Buffs, Elixiere und Imbue dürfen aktiv sein (ab Addon 0.6).
+   So kennt die Sim genau dein Gear in diesem Log.
 2. **Erweiterte Kampfaufzeichnung einschalten:** Optionen → System → Netzwerk → „Erweiterte Kampfaufzeichnung“ an
    (falls es die Option im Forever-Client gibt; sonst geht es auch ohne).
 3. Im Chat **`/combatlog`** eingeben. Es kommt die Meldung, dass die Aufzeichnung läuft.
 4. **Ganz normal spielen**, so wie du es simulieren willst:
    - **Questen:** gleichstufige normale Mobs, du tankst sie, deine übliche Rotation, Rockbiter wie in der Sim.
-   - Wichtig ist nur: **kein Gear-Wechsel** während der Aufnahme, und notiere **welche Buffs** du hattest (z. B. Warchief's Blessing).
+   - Wichtig ist nur: **kein Gear-Wechsel** während der Aufnahme. Buffs musst du nicht notieren und nicht wegklicken,
+     sie stehen im Log (siehe „Wie die Analyse mit Buffs umgeht“).
 5. **Dauer:** Mindestens **30 Minuten reiner Kampf** (etwa 600 Nahkampfschläge). Damit sind Krit- und Streifschlag-Raten auf etwa ±3 % genau.
    Für Proc-Raten (Maelstrom, Gatorbite) sind **60 Minuten** besser. Du kannst über mehrere Abende sammeln, solange das Gear gleich bleibt.
 6. Zum Beenden wieder **`/combatlog`** eingeben (oder ausloggen).
@@ -245,7 +247,7 @@ Gibt es nach einem einzigen Schlag sowohl zwei „Windfury Attack“ als auch ei
 ### Was du schickst
 
 - Die Log-Datei (am besten gezippt, sie wird groß) und den Export-Text vom Anfang
-- Welche Buffs aktiv waren und gegen was du gekämpft hast (z. B. „Felwood, Level 52–53 Mobs, Warchief's Blessing“)
+- Gegen was du gekämpft hast (z. B. „Felwood, Level 52–53 Mobs“), falls es nicht nur Questen war
 
 Da dein Rechner verbunden ist, kann ich die Datei auch direkt aus deinem WoW-Logs-Ordner holen, wenn du mir den Ordner freigibst.
 
@@ -264,6 +266,30 @@ Da dein Rechner verbunden ist, kann ich die Datei auch direkt aus deinem WoW-Log
 
 Ein automatischer Kampflog-Import fehlt in der Sim noch. Vorschlag: Ich baue ihn, sobald dein erstes Log da ist, und zwar
 direkt an deinem Log getestet. Dann zeigt das Web-Tool einen Reiter „Abgleich“ mit Sim vs. Spiel für jede Zeile oben.
+
+### Wie die Analyse mit Buffs umgeht
+
+Du spielst ganz normal mit Buffs, Elixieren, Weltbuffs und Imbue. Die Analyse muss damit klarkommen, nicht du.
+
+- **Export:** Grundwerte kommen aus „Gesamt − grüner Bonus“, Gear-Werte aus den Item-Tooltips. Buffs ändern daran nichts.
+  Die beim Export aktiven Buffs werden erkannt (Reiter Buffs → „Beim Export aktiv“) und können mit einem Klick zur Sim hinzugefügt werden.
+  Gleichzeitig vergleicht der Import AP, Krit, Mana, Mana-Regeneration und Angriffstempo aus deinem Charakterfenster mit der Sim
+  (mit denselben Buffs). Weicht etwas ab, wirkt ein Buff, den die Sim nicht kennt, und du bekommst einen Hinweis mit Namen.
+- **Kampflog:** Das Log enthält für jeden Buff ein „aufgetragen“ und „entfernt“ (SPELL_AURA_APPLIED / SPELL_AURA_REMOVED),
+  Imbues erkennt sie an den Treffern (Flametongue- und Windfury-Angriffe stehen einzeln im Log); Rockbiter steht nicht im Log,
+  das kommt aus dem Export (Waffen-Verzauberung) und aus der Höhe des Schadens pro Treffer. Die Analyse baut daraus
+  für jeden Kampf die Liste der aktiven Buffs. Buffs, die schon vor dem Einschalten des Logs liefen, nimmt sie vom ersten
+  „entfernt“ rückwärts bzw. aus deinem Export.
+- **Vergleich:**
+  - Werte, die nicht von Buffs abhängen (Verfehlen-, Ausweichen-, Parieren-, Streifschlag-Anteil, Proc-Raten pro Schlag),
+    werden direkt verglichen.
+  - Werte, die von Buffs abhängen (Krit, Schaden pro Treffer, Tempo, DPS), werden je Kampf mit genau den Buffs simuliert,
+    die in diesem Kampf aktiv waren, und dann gemittelt. Beispiel: 20 Kämpfe mit Warchief's Blessing, 10 ohne → die Sim rechnet
+    20 Kämpfe mit und 10 ohne.
+  - Kurzzeitige Effekte (Flurry, Elemental Devastation, Berserking, Proc-Buffs) gehören zur Sim selbst und werden nicht als Buff
+    gesetzt; ihre Laufzeit aus dem Log wird mit der Laufzeit in der Sim verglichen.
+  - Unbekannte Buffs im Log (z. B. ein neuer Forever-Weltbuff) werden aufgelistet; Kämpfe mit ihnen zählen für die
+    buffunabhängigen Werte, aber nicht für DPS und Schaden pro Treffer, bis der Buff in der Sim eingetragen ist.
 
 ### Wie oft
 
