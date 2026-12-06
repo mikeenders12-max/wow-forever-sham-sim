@@ -1,6 +1,6 @@
 # Annahmen-Liste und Code-Prüfung
 
-Stand: 6. Dezember 2026, Client 1.60.1 (Build 71139), geprüft an Mikes Troll-Schamane Level 52.
+Stand: 6. Dezember 2026 (Elementar ergänzt), Client 1.60.1 (Build 71139), geprüft an Mikes Troll-Schamane Level 52.
 
 Diese Liste zeigt für jede Mechanik und jeden Zahlenwert der Sim, **woher er kommt** und **wie sicher er ist**.
 Ganz unten steht, wie du die unsicheren Werte im Spiel prüfen kannst und wie oft sich ein Kampflog-Abgleich lohnt.
@@ -33,6 +33,11 @@ und die Stat-Weight-Berechnung. Die Sim-Werte wurden außerdem gegen dein Charak
 | 5 | **Proc-Buffs (Tempo/AP/Stärke auf Zeit) wurden nur gemittelt**, und zwar mit „1 Proc pro Schwung“. Windfury-, Stormstrike- und Tempo-Treffer lösen aber auch aus, die echte Laufzeit war deutlich höher. Dein Wunsch war außerdem: Procs immer simulieren. | Proc-Items unterbewertet | Werden jetzt im Kampf gewürfelt (jeder Nahkampftreffer, Erneuern verlängert) |
 | 6 | **Rüstungsformel auf Level 60 war die TBC-Formel** (Konstante 5882,5 statt Classic 5500). | Auf Level 60 rund 2,7 % zu wenig physischer Schaden gegen Raidbosse (3731 Rüstung). Auf Level 52 kein Effekt. | Classic-Formel bis einschließlich Level 60 |
 | 7 | **Int wurde nach Ancestral Knowledge nicht gerundet** (161 × 1,04 = 167,44). | Mana 3555 statt 3548 wie im Spiel, AP minimal zu hoch | Werte werden nach Prozent-Boni gerundet, Mana passt jetzt exakt |
+| 8 | **Zauberschaden zählte doppelt (gefunden 6. Dez.).** Die Zauberwerte stammten aus deinen Tooltips. Der Forever-Client zeigt dort aber den Schaden **inklusive** Zauberschaden (bei dir 76). Beispiel Earth Shock R6: Spieldaten 378–401, Tooltip 407–430 = +0,386 × 76. Die Sim hat die 76 dann noch einmal addiert. | Alle Zauber auf Level 52 zu stark (ES +7 %, LB +16 %, LS +13 %) | Alle Ränge kommen jetzt aus den Forever-Spieldaten (Grundwert + Steigerung je Level bis MaxLevel, Streuung, Kosten, Zauberzeit), Test rechnet deine Tooltips exakt nach. Questen −3,6 %, Raidboss −0,6 % |
+| 9 | **Concussion wirkte auf Flame Shock.** Forever-Spieldaten: nur Lightning Bolt, Chain Lightning, Earth Shock. **Call of Flame** wirkt dafür auf Flame Shock (Treffer, DoT, +3 s je Punkt) und Fire Nova. | klein | korrigiert |
+| 10 | **Flame-Shock-DoT-Koeffizient** war 0,10 für den ganzen DoT; die Spieldaten nennen 0,10 **je Tick** (wie wowsims). Ticks alle 3 s. | DoT mit viel Zauberschaden zu schwach | korrigiert |
+| 11 | **Krit- und Trefferwertung auf Items zählte nur für Nahkampf.** In Forever ist es eine Wertung für alles (wowsims/forever). | erklärt die offene Zauberkrit-Abweichung (Sim jetzt 12,4 % statt 10,3 %, Spiel 12,64 %) | Item-Krit/-Hit gelten auch für Zauber; Grund-Zauberkrit 2,3 %, 59,17 Int je 1 % (Spieldaten) |
+| 12 | **Searing Totem** schlug alle 2,5 s, erster Schlag nach 0,5 s, ohne Krit. Kampflogs: 2,2 s Zauber + 0,225 s Pause = 2,425 s, erster Schlag nach 2,2 s (EV-0010/0011). **Lightning Shield**: ICD 3,5 s statt 3 s (Spieldaten). **Fire Nova**: 5 Forever-Ränge, Koeffizient 0,143 (Spieldaten). | klein | korrigiert |
 
 Dazu zwei Genauigkeits-Verbesserungen, die keine echten Fehler waren:
 
@@ -62,12 +67,81 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 
 ### Offene Abweichung
 
-- **Zauberkrit:** Sim 10,33 %, dein Charakterfenster 12,64 %. Es fehlen 2,3 %. Zwei mögliche Ursachen:
-  (a) In Forever zählt „Improves your chance to get a critical strike by X %“ von Items auch für Zauber (du trägst 2 %),
-  oder (b) Int gibt auf Level 52 mehr Zauberkrit als angenommen. Auswirkung auf DPS klein (etwa 0,2–0,5 %),
-  aber Elemental Devastation hängt daran. **Prüfung siehe Abschnitt 4, Test A.**
+- **Zauberkrit:** war Sim 10,33 % gegen Spiel 12,64 %. Mit Fix 11 (Item-Krit gilt auch für Zauber) jetzt rund 12,4 %.
+  Der Rest (≈ 0,2 %) liegt vermutlich an der Int-Skalierung unter Level 60. **Prüfung siehe Abschnitt 4, Test A.**
 
 ---
+
+## Elementar (neu, 6. Dezember 2026)
+
+Der Sim kann jetzt Elementar rechnen (`"spec": "elemental"` im Profil, im Web-Tool umschaltbar). Grundlage sind die
+Forever-Spieldaten (Talente, Zauber, Hotfix-Stand) und die Elementar-Kampflogs von wowsims/forever (EV-0137).
+
+| Mechanik | Wert in der Sim | Stufe | Quelle / Bemerkung |
+|---|---|---|---|
+| Kein Nahkampf | Elementar steht auf Distanz und zaubert nur | 🔴 | wie wowsims |
+| Lightning Bolt R10 | 361–401 Grundschaden auf 60 (353 + 2,1 je Level ab 56, Streuung 10,8 %), 220 Mana, 2,5 s | 📜 | Spieldaten 15208 |
+| Chain Lightning R4 | 523 Grundschaden auf 60, 495 Mana, 2,5 s, 6 s CD; im Einzelzielkampf trifft er nur das Ziel | 📜 | Spieldaten 10605 |
+| Convection 5/5 | LB, CL, Shocks, LS −10 % Mana | 📜 ✅ | |
+| Concussion 5/5 | +5 % LB, CL, ES (nicht FS) | 📜 | Spieldaten 16035 |
+| Elemental Alacrity 3/3 | Zauberzeit LB/CL −0,5 s (2,0 s) | 📜 | Spieldaten 16578 |
+| Call of Flame 3/3 | Flame Shock +15 % (Treffer und DoT), +9 s Dauer; Searing/Fire Nova +15 % | 📜 | Spieldaten 16038 |
+| Elemental Focus | 10 % je Zauber (auch bei Fehlschlag) **und je Überladung**, nächster Schadenszauber kostenlos, 15 s | 📊 | EV-0137 (12,2 % gemessen) |
+| Trial by Fire 2/2 | Fire Nova +20 %, −4 s CD | 📜 | in der Einzelziel-Rotation ungenutzt |
+| Call of Thunder | +5 % Krit LB/CL, **−50 % Mana LB/CL (Hotfix 5. Dez.)** | 📜 | Hotfix steht schon in den Spieldaten 16120 |
+| Lightning Overload 3/3 | 30 % je gelandetem LB; CL je getroffenem Ziel 10 %; Überladung = halber Schaden, halber Koeffizient (0,357), eigener Treffer- und Kritwurf, kostenlos | 📊 📜 | EV-0137: 30,5 % gemessen |
+| Elemental Fury 5/5 | Zauberkrit ×2,0 (auch Searing Totem) | 📜 | Spieldaten 16089 |
+| Lightning Mastery | 15 s: LB/CL ohne Zauberzeit, CL ohne Abklingzeit; **2 min CD (Hotfix 5. Dez.)**, ohne GCD | 📜 📊 | Spieldaten 16166, EV-0137 |
+| GCD | 1,5 s, Tempo verkürzt ihn nicht | 🟡 | Classic-Regel |
+| Berserking (Troll) | +10 % Zaubertempo 15 s, 3 min | ✅ | Tooltip |
+| Blood Fury (Orc) | für Elementar nicht simuliert | 🔴 | EV-0238: wirkt auf Zauberschaden, Höhe offen |
+| Item-Procs bei Zaubern | Chance = PPM × Zauberzeit / 60, Sofortzauber wie 1,5 s | 🔴 | wowsims: „nach Zauberzeit“ |
+| Mana | Tränke (Major Mana Potion) und Dämonische Rune je 2 min, sobald nichts überläuft | 🟡 | |
+| Rotation | Lightning Mastery, Berserking, Searing Totem, Flame Shock (wenn aus), Chain Lightning (wenn bereit), Lightning Bolt | 🔴 | Varianten im Vergleichstool; die beste wird genommen |
+| Talente Level 60 | wowsims-Vorgabe `5500331023001351-05500001-053` (51 Punkte) | 📜 | ohne Legacy-Bonuspunkte, Enh-Vergleich ebenso |
+
+### Leveln 55 bis 60: Elementar gegen Verstärkung (Mikes Export vom 6. Dezember)
+
+Werkzeug: `node tools/leveling-spec.ts <export.json>`. Gegner auf eigenem Level, Questen = 10 Mobs am Stück mit 4 s Laufweg
+und Trinken am Ende, ohne Weltbuffs und Verbrauchsgüter. Verstärkung mit Mikes Talenten, Elementar mit dem 51-Punkte-Build.
+„Bestes Gear“ = Gear-Optimierer über angelegte Items, Taschen und Bank. Ab Level 56 Lightning Bolt Rang 10 und Chain Lightning
+Rang 4 vom Lehrer angenommen 🔴. Elementar: beste Rotationsvariante je Szenario (beim Questen nur Lightning Bolt, ohne Searing).
+
+| Level | Questen Mobs/h Enh / Ele (bestes Gear) | Ele mit Enh-Gear | Elite DPS Enh / Ele | Dungeon-Boss 3 min Enh / Ele |
+|---|---|---|---|---|
+| 55 | 207 / 206 | 178 | 344 / 372 | 252 / 258 |
+| 58 | 193 / 199 | 161 | 340 / 423 | 253 / 253 |
+| 60 | 182 / 191 | 150 | 340 / 441 | 253 / 260 |
+
+Nicht abgebildet 🔴: erlittener Schaden und Essenspausen (Elementar tötet viele Mobs auf Distanz), Zauberverzögerung durch
+Treffer, mehrere Mobs gleichzeitig.
+
+### Vergleich Elementar gegen Verstärkung auf Level 60
+
+Werkzeug: `node tools/compare-ele-enh.ts` (mit `--vor-hotfix` für den Stand vor dem 5. Dezember).
+Gear: Pre-Raid-BiS je Spec nach den Vorgaben von wowsims/forever, beide als **Troll**:
+`profiles/lvl60-ele-prebis.json` (Five Thunders 6er, Headmaster's Charge, 462 Zauberschaden, 7,8 % Hit) und
+`profiles/lvl60-enh-prebis.json` (Five Thunders 6er, Blackrock Slicer, Heart of Wyrmthalak, Blackhand's Breadth).
+Buffs ohne Weltbuffs (Raid); jeder Spec mit seinen üblichen Raidbuffs und Verbrauchsgütern (Flask, Elixiere,
+Major Mana Potion, Dämonische Rune). Ziel: Raidboss Level 63.
+
+Ergebnis (2000 Durchläufe je Wert, Fehler unter ±0,5 %), DPS nach Kampfdauer:
+
+| Szenario | 1 min | 2 min | 3 min | 5 min | 8 min |
+|---|---|---|---|---|---|
+| Ohne Rüstungs-Debuffs: Elementar | 727 | 703 | 717 | 718 | 709 |
+| Ohne Rüstungs-Debuffs: Verstärkung | 702 | 666 | 638 | 614 | 592 |
+| Raid-Debuffs (Sunder ×5, Faerie Fire, Curse of Recklessness, Curse of the Elements): Elementar | 848 | 819 | 836 | 837 | 826 |
+| Raid-Debuffs: Verstärkung | 959 | 908 | 872 | 842 | 815 |
+| Vorsprung Verstärkung mit Raid-Debuffs | +13,1 % | +10,9 % | +4,4 % | +0,6 % | −1,4 % |
+
+Vor dem Hotfix vom 5. Dezember (Call of Thunder ohne Manarabatt, Lightning Mastery 3 min) ging Elementar ab etwa
+2 Minuten das Mana aus (mit Debuffs 849 / 795 / 786 / 686 / 619 DPS). Nach dem Hotfix bleibt Elementar auch nach
+8 Minuten über 0 Mana. Beste Elementar-Rotation: Chain Lightning, sobald bereit, in Lightning Mastery Chain Lightning
+spammen; ab 5 Minuten Chain Lightning nur über 40 % Mana.
+
+🔴 **Unsicher:** Set-Boni der Five-Thunders-Neuauflage (Spieldaten, nicht im Spiel geprüft), Weakness Analyzer (eine Ladung,
+hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor Haste“ als +1 % Nahkampftempo.
 
 ## 2. Annahmen nach Bereich
 
@@ -81,8 +155,8 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Rassenboni | Classic | 🟡 | Skyborne geschätzt 🔴 |
 | AP-Formel | 2·Level + 2·Str − 20 + Int | ✅ | Charakterfenster exakt |
 | Agi pro 1 % Krit | 20 auf 60, auf 52 = 18 | ✅ auf 52 | Andere Level: lineare Skalierung 🔴 |
-| Int pro 1 % Zauberkrit | 59,5 auf 60, auf 52 = 53,6 | 🔴 | **Abweichung 2,3 %**, siehe oben |
-| Grund-Zauberkrit / Grund-Nahkampfkrit | 2,2 % / 1,7 % | 🟡 | |
+| Int pro 1 % Zauberkrit | 59,2 auf 60 (0,0169 % je Int), darunter skaliert | 📜 auf 60 | Spieldaten; Rest-Abweichung 0,2 % auf 52, siehe oben |
+| Grund-Zauberkrit / Grund-Nahkampfkrit | 2,3 % / 1,7 % | 📜 / 🟡 | Zauberkrit aus den Forever-Spieldaten |
 | Grund-Mana | 1323 auf 52, 1520 auf 60 | ✅ / 📊 | übrige Level geschätzt 🔴 |
 | Mana aus Int | 20 + 15 je Int über 20 | ✅ | |
 | Mana-Regeneration | Spi/8 + 6,25 /s (über 50 Wille), Spi/4 darunter | ✅ 📊 | EV-0253 |
@@ -110,17 +184,19 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 
 | Mechanik | Wert | Stufe | Bemerkung |
 |---|---|---|---|
-| Ränge ES, FS, LB, LS, Searing, Fire Nova | Schaden und Mana aus deinen Tooltips | ✅ | Höchste Ränge (ES R7, FS R5, LB R10, LS R7, Searing R6) 🟡 |
+| Ränge ES, FS, FrS, LB, CL, LS, Searing, Fire Nova, Magma | Schaden (Grundwert + Steigerung je Level bis MaxLevel), Streuung, Mana, Zauberzeit, Lernlevel aus den **Forever-Spieldaten** | 📜 ✅ | Spieldaten Build 71139 über wowsims/forever (`src/data/spellDb.json`); stimmt mit deinen Tooltips überein, wenn man 76 Zauberschaden abzieht (Test) |
 | Zauber-Trefferchance | 96 % gleiches Level, 83 % gegen +3, max. 99 % | 🟡 | |
-| Zauberkrit-Schaden | 150 % | 🟡 | |
-| Level-Resistenz | 8 je Level über dir, Ø 0,75·R/(5·Level) | 🟡 | neu, nur gegen höhere Ziele |
-| Koeffizient Earth Shock | 0,386 | 🟡 | |
-| Koeffizient Flame Shock | 0,214 direkt, 0,10 DoT | 🔴 | |
-| Koeffizient Lightning Bolt | Zauberzeit / 3,5 (0,714) | 🟡 | |
-| Koeffizient Lightning Shield / Searing / Fire Nova / Flametongue | 0,267 / 0,08 / 0,214 / 0,10 | 🔴 | |
-| Searing Totem | Schlag alle 2,5 s, erster nach 0,5 s, **kann nicht kritten** | 🔴 | per Log prüfbar |
+| Zauberkrit-Schaden | 150 %, mit Elemental Fury 5/5 200 % | 🟡 / 📜 | Elemental Fury aus den Spieldaten |
+| Level-Resistenz | 8 je Level über dir, Ø 0,75·R/(5·Level) | 🟡 | Curse of the Elements (−75 Resistenz) hebt sie auf |
+| Curse of the Elements (Forever) | alle Magieschulen +10 %, Resistenz −75 | 📜 | Spieldaten 1311680, auch Natur (anders als Classic) |
+| Koeffizient Earth Shock / Frost Shock | 0,386 | 📜 | Spieldaten |
+| Koeffizient Flame Shock | 0,214 direkt, 0,10 je Tick (4 Ticks, mit Call of Flame 3/3 sieben) | 📜 | Spieldaten |
+| Koeffizient Lightning Bolt / Chain Lightning | 0,714, auch niedrige Ränge ohne Abzug | 📜 📊 | EV-0246 |
+| Koeffizient Lightning Shield / Searing / Fire Nova / Flametongue | 0,267 / 0,017 / 0,143 / 0,10 | 📜 / 🔴 Flametongue | Spieldaten |
+| Searing Totem | Schlag alle 2,425 s, erster nach 2,2 s, kann kritten | 📊 | EV-0010, EV-0011; Krit 🔴 |
 | Flametongue | **kann nicht kritten**, Spanne gilt für Tempo 1,5 bis 4,0 | 🔴 | |
-| Lightning Shield | 3 Ladungen, höchstens eine Kugel alle 3 s, kein Krit | 🔴 | Tooltip sagt „alle paar Sekunden“ |
+| Lightning Shield | 3 Ladungen, höchstens eine Kugel alle 3,5 s, kein Krit | 📜 | ICD aus den Spieldaten |
+| Krit-/Trefferwertung auf Items | gilt für Nahkampf **und** Zauber | 📊 🔴 | wowsims/forever, passt zu deinem Zauberkrit im Charakterfenster |
 | Shock-Abklingzeit | 6 s − 0,2 s je Reverberation | ✅ | |
 | GCD | 1,5 s, Totems 1,0 s | 📜 | Class Deep Dive |
 | Zauber unterbrechen den Nahkampf | Schlag kommt direkt nach Zauberende | 🔴 | |
@@ -182,7 +258,7 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Grace of Air R1 | 49 | ✅ (Classic hätte 43) |
 | Grace of Air R2 / R3 | 67 / 77 | 🔴 (Classic, aber R1 wurde in Forever geändert) |
 | Mana Spring | 10/15/20/25 mp5 | 🟡 |
-| Warchief's Blessing | +15 % Nahkampftempo, +10 mp5 | ✅ |
+| Warchief's Blessing | +15 % Nahkampf- **und Zaubertempo**, +10 mp5 | ✅ / 🟡 | Zaubertempo abgeleitet: Export 6. Dez. zeigt Lightning Bolt 2,2 s statt 2,5 s, Rang 1 1,3 statt 1,5 s |
 | Andere Klassen-Buffs, Weltbuffs, Elixiere, Essen, Tränke | Classic-Werte | 🟡 |
 
 Forever hat viele Klassen überarbeitet. Bei Buffs anderer Klassen (Battle Shout, Blessing of Might, Mark of the Wild …)

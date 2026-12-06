@@ -1,0 +1,133 @@
+{
+  "name": "Level 60 Verstärkung Pre-Raid-BiS (wowsims/forever-Vorgabe, Troll)",
+  "spec": "enhancement",
+  "level": 60,
+  "race": "troll",
+  "weapon": {
+    "min": 159,
+    "max": 239,
+    "speed": 4.0,
+    "twoHand": true,
+    "type": "axe",
+    "procs": [
+      {
+        "text": "The Blackrock Slicer: Wound (100 physisch + 130 über 10 s)",
+        "kind": "direct",
+        "school": "physical",
+        "min": 50,
+        "max": 150,
+        "ppm": 1.95,
+        "rateSource": "wowsims/forever db.json 1,95 PPM"
+      },
+      {
+        "text": "The Blackrock Slicer: Wound (DoT 13/s, 10 s)",
+        "kind": "dot",
+        "school": "physical",
+        "min": 130,
+        "max": 130,
+        "duration": 10,
+        "interval": 1,
+        "ppm": 1.95,
+        "rateSource": "wowsims/forever db.json 1,95 PPM"
+      },
+      {
+        "text": "Heart of Wyrmthalak: Flame Lash (112-168 Feuer)",
+        "kind": "direct",
+        "school": "fire",
+        "min": 112,
+        "max": 168,
+        "ppm": 1.95,
+        "rateSource": "Spieldaten 27656 RPPM 1,95"
+      }
+    ]
+  },
+  "gear": {
+    "str": 96,
+    "sta": 111,
+    "int": 112,
+    "spellPower": 173,
+    "crit": 7,
+    "mp5": 10,
+    "haste": 3,
+    "ap": 40,
+    "hit": 5,
+    "agi": 16,
+    "spi": 4
+  },
+  "procBuffs": [
+    {
+      "text": "Crusader (+100 Str 15 s)",
+      "stats": {
+        "str": 100
+      },
+      "duration": 15,
+      "ppm": 1,
+      "rateSource": "Classic 1 PPM"
+    },
+    {
+      "text": "The Five Thunders 4er: The Furious Storm (+65 Zauberschaden 10 s, 1 PPM)",
+      "stats": {
+        "spellPower": 65
+      },
+      "duration": 10,
+      "ppm": 1,
+      "rateSource": "wowsims/forever 450626"
+    },
+    {
+      "text": "Blackhand's Breadth: Benutzen +5 % Krit 20 s, 5 min CD",
+      "stats": {
+        "crit": 5
+      },
+      "duration": 20,
+      "use": true,
+      "ppm": 0.2,
+      "rateSource": "Spieldaten 1318944"
+    }
+  ],
+  "talents": {
+    "concussion": 5,
+    "elementalDevastation": 3,
+    "reverberation": 3,
+    "callOfFlame": 3,
+    "elementalFocus": 1,
+    "trialByFire": 2,
+    "thunderingStrikes": 5,
+    "ancestralKnowledge": 3,
+    "mentalDexterity": 3,
+    "elementalWeapons": 3,
+    "shamanisticFocus": 1,
+    "flurry": 5,
+    "stormstrike": 1,
+    "spiritWeapons": 1,
+    "mentalQuickness": 2,
+    "improvedStormstrike": 2,
+    "maelstromWeapon": 5,
+    "rageOfTheFarseer": 1,
+    "tidalFocus": 2
+  },
+  "imbue": "windfury",
+  "buffs": [
+    "strengthOfEarth5",
+    "windfuryTotem",
+    "manaSpring4",
+    "battleShout7",
+    "blessingOfMight7",
+    "blessingOfKings",
+    "markOfTheWild7",
+    "leaderOfThePack",
+    "arcaneIntellect5",
+    "divineSpirit4",
+    "blessingOfWisdom6"
+  ],
+  "consumables": [
+    "flaskOfSupremePower",
+    "smokedDesertDumplings",
+    "greaterArcaneElixir",
+    "elixirOfGreaterAgility",
+    "winterfallFirewater",
+    "roids",
+    "denseSharpeningStone",
+    "majorManaPotion",
+    "demonicRune"
+  ]
+}

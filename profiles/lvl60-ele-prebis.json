@@ -1,0 +1,89 @@
+{
+  "name": "Level 60 Elementar Pre-Raid-BiS (wowsims/forever-Vorgabe, Troll)",
+  "spec": "elemental",
+  "level": 60,
+  "race": "troll",
+  "weapon": {
+    "min": 100,
+    "max": 151,
+    "speed": 2.9,
+    "twoHand": true,
+    "type": "staff"
+  },
+  "gear": {
+    "sta": 123,
+    "int": 160,
+    "spellPower": 462,
+    "crit": 3,
+    "hit": 7.8,
+    "spi": 40,
+    "natureSpellPower": 20,
+    "mp5": 8
+  },
+  "lightningBonus": 33,
+  "procBuffs": [
+    {
+      "text": "The Five Thunders 4er: The Furious Storm (+65 Zauberschaden 10 s, 1 PPM auf Zauber)",
+      "stats": {
+        "spellPower": 65
+      },
+      "duration": 10,
+      "ppm": 1,
+      "rateSource": "wowsims/forever 450626 (PPM 1)"
+    },
+    {
+      "text": "Weakness Analyzer: Benutzen +5 % Krit für einen Zauber (20 s, 6 min CD); hier als 20 s gerechnet, ca. 9 Zauber",
+      "stats": {
+        "spellCrit": 0.56
+      },
+      "duration": 20,
+      "use": true,
+      "ppm": 0.16666666666666666,
+      "rateSource": "Spieldaten 1291101: 1 Ladung -> 5 % / ~9 Zauber"
+    }
+  ],
+  "talents": {
+    "convection": 5,
+    "concussion": 5,
+    "elementalAlacrity": 3,
+    "callOfFlame": 3,
+    "elementalFocus": 1,
+    "trialByFire": 2,
+    "eyeOfTheStorm": 3,
+    "callOfThunder": 1,
+    "lightningOverload": 3,
+    "elementalFury": 5,
+    "lightningMastery": 1,
+    "thunderingStrikes": 5,
+    "ancestralKnowledge": 5,
+    "shamanisticFocus": 1,
+    "tidalFocus": 5,
+    "mindfulness": 3
+  },
+  "imbue": "none",
+  "buffs": [
+    "manaSpring4",
+    "arcaneIntellect5",
+    "divineSpirit4",
+    "markOfTheWild7",
+    "blessingOfKings",
+    "blessingOfWisdom6",
+    "moonkinAura"
+  ],
+  "consumables": [
+    "flaskOfSupremePower",
+    "greaterArcaneElixir",
+    "elixirOfNaturePower",
+    "greaterMagebloodElixir",
+    "majorManaPotion",
+    "demonicRune",
+    "wizardOil"
+  ],
+  "ele": {
+    "clMinMana": 0,
+    "lmSpell": "chainLightning",
+    "flameShock": true,
+    "searingTotem": true,
+    "downrankBelow": 0
+  }
+}

@@ -34,6 +34,9 @@ export interface CharStats {
   windfuryTotem: { source: 'none' | 'weapon' | 'totem'; ap: number; chance: number; extraAttacks: number };
   /** Bester mitgenommener Manatrank (oder undefined) */
   manaPotion?: { min: number; max: number };
+  manaRune?: { min: number; max: number };
+  /** Zaubertempo-Multiplikator aus Items (Forever: Tempowertung gilt für Nahkampf und Zauber) */
+  spellHaste: number;
   flametonguePerHit: number;
   /** Tempo-Multiplikator aus Buffs (z. B. Warchief's Blessing 1,15) */
   meleeHaste: number;
@@ -103,6 +106,15 @@ export function flametongueDamage(level: number, speed: number, maxRank?: number
   if (!r) return 0;
   const t = Math.max(0, Math.min(1, (speed - FLAMETONGUE.speedLow) / (FLAMETONGUE.speedHigh - FLAMETONGUE.speedLow)));
   return (r.min + (r.max - r.min) * t) / FLAMETONGUE.tooltipIncludesEw;
+}
+
+/** Krit/Hit aus bedingten Item-Werten (Gegnertyp, Wald), die gerade gelten */
+function sharedCond(profile: Profile, enc: Pick<Encounter, 'creatureType' | 'forest'> | undefined, k: 'crit' | 'hit'): number {
+  let v = 0;
+  for (const c of profile.conditional ?? []) {
+    if ((c.forest && enc?.forest) || (c.creature && c.creature === enc?.creatureType)) v += c.stats[k] ?? 0;
+  }
+  return v;
 }
 
 /** Raid-Instanz? Dann wirken Weltbuffs (Warchief's Blessing, Songflower, ...) in Forever nicht. */
@@ -185,12 +197,16 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
   let weaponBonusDamage = 0;
   let wfTotem = false;
   let meleeHaste = 1;
+  let buffSpellHaste = 1;
   let manaPotion: { min: number; max: number } | undefined;
+  let manaRune: { min: number; max: number } | undefined;
   for (const d of defs) {
     if (d.manaPotion && (!manaPotion || d.manaPotion.max > manaPotion.max)) manaPotion = d.manaPotion;
+    if (d.manaRune) manaRune = d.manaRune;
     sum(d.stats);
     if (d.statMultiplier) mult *= d.statMultiplier;
     if (d.meleeHaste) meleeHaste *= 1 + d.meleeHaste;
+    if (d.spellHaste) buffSpellHaste *= 1 + d.spellHaste;
     if (d.weaponDamage) weaponBonusDamage = Math.max(weaponBonusDamage, d.weaponDamage); // nur ein Stein gleichzeitig
     if (d.special === 'windfuryTotem') wfTotem = true;
   }
@@ -212,7 +228,11 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
   }
 
   const meleeCrit = C.baseMeleeCrit + agi / agiPerCrit(lvl) + add.crit + tal('thunderingStrikes');
-  const spellCrit = C.baseSpellCrit + int / intPerSpellCrit(lvl) + add.spellCrit + tal('thunderingStrikes');
+  // Forever: Krit- und Trefferwertung auf Items gilt für Nahkampf UND Zauber (eine Wertung je Wert, wowsims/forever
+  // proto „Shared Secondaries“). Mikes Export Level 52: Zauberkrit im Spiel 12,64 %, ohne Item-Krit rechneten wir 10,33 %.
+  const gearCrit = (profile.gear.crit ?? 0) + sharedCond(profile, enc, 'crit');
+  const gearHit = (profile.gear.hit ?? 0) + sharedCond(profile, enc, 'hit');
+  const spellCrit = C.baseSpellCrit + int / intPerSpellCrit(lvl) + add.spellCrit + gearCrit + tal('thunderingStrikes');
 
   const baseMana = Math.round(lerpTable(BASE_MANA.points, lvl));
   const maxMana = baseMana + Math.min(int, 20) + 15 * Math.max(0, int - 20);
@@ -253,10 +273,11 @@ export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'c
       spellPower: add.spellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
-      spellCrit, spellHit: add.spellHit + TE.tidalFocusHitPerRank * tal('tidalFocus') + (TE.maelstromSpellHit[tal('maelstromWeapon')] ?? 0),
+      spellCrit, spellHit: add.spellHit + gearHit + TE.tidalFocusHitPerRank * tal('tidalFocus') + (TE.maelstromSpellHit[tal('maelstromWeapon')] ?? 0),
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: spiritRegen(spi),
-      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, meleeHaste, statMult: mult,
+      weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, manaRune, meleeHaste, statMult: mult,
+      spellHaste: buffSpellHaste * (1 + (profile.gear.haste ?? 0) / 100),
     },
   };
 }
