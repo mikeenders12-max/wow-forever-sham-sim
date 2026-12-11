@@ -17,8 +17,9 @@ import { OWN_TOTEM_RANK } from '../stats.ts';
 import type { RotationCandidate } from '../optimize.ts';
 import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, simulateLog, type LogEntry, type SimSummary } from '../sim.ts';
 import type { CreatureType, Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
-import type { WeightResult } from '../weights.ts';
-import { weightsAddon, weightsPawn, weightsPlain } from '../weightExport.ts';
+import type { WeightRun } from '../weights.ts';
+import { weightsAddonProfiles, weightsPawn, weightsPlain } from '../weightExport.ts';
+import { SURVIVAL_ASSUMPTIONS, survivalState, weightProfiles } from '../survival.ts';
 import { runJob, type Job, type UpgradeResult } from './jobs.ts';
 import type { ItemWeights, UpgradeSuggestion } from '../upgrades.ts';
 
@@ -107,6 +108,8 @@ interface State {
   extra: Partial<Stats>;
   enc: EncSettings;
   accuracy: number;
+  /** Gewichte-Profil für Pawn/Liste und Upgrades (pve, pvpLeveln, pvp) */
+  wprof?: string;
   importWarnings: string[];
   /** Beim Export aktive Buffs und Abgleich der Gesamtwerte */
   exportBuffs?: { buffs: string[]; consumables: string[]; imbue?: Imbue; wellFed: boolean; unknown: string[]; totals: TotalCheck[] };
@@ -184,7 +187,7 @@ function iterations(enc: Encounter) {
 // ------------------------------------------------------------------ Ergebnisse
 
 let lastSum: SimSummary | undefined;
-let weights: { baseDps: number; weights: WeightResult[]; iterations: number } | undefined;
+let weights: WeightRun | undefined;
 let rotations: RotationCandidate[] | undefined;
 let gearRes: GearOptResult | undefined;
 let upRes: UpgradeResult | undefined;
@@ -236,7 +239,7 @@ async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
 
 const STAT_LABEL: Record<string, string> = {
   str: 'Stärke', agi: 'Beweglichkeit', sta: 'Ausdauer', int: 'Intelligenz', spi: 'Willenskraft', ap: 'Angriffskraft',
-  crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
+  armor: 'Rüstung', crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
   spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %', haste: 'Tempo 1 %',
 };
 
@@ -321,17 +324,26 @@ function renderResults() {
   const wb = $('#weights');
   if (busy.weights) wb.innerHTML = `<p class="busy" id="busy-weights">${esc(busy.weights)}</p>`;
   else if (weights) {
+    const profs = weightProfiles(simProfile(), enc, sum.stats, weights);
+    const cur = profs.find((x) => x.id === (state.wprof ?? 'pvpLeveln')) ?? profs[0];
+    const sv = survivalState(simProfile(), sum.stats);
+    const g = (pw: typeof cur, k: string) => fmt(pw.weights.find((r) => r.stat === k)?.perAp ?? 0, 2);
     const rows = [...weights.weights].sort((a, b) => b.perAp - a.perAp);
     const maxW = Math.max(...rows.map((r) => r.perAp), 1);
     wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">in AP</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr><th>${STAT_LABEL[r.stat] ?? r.stat}</th><td class="num">${fmt(r.dpsPerPoint, 3)} <small>± ${fmt(r.stdErr * 1.96, 3)}</small></td>
       <td class="num"><b>${fmt(r.perAp, 2)}</b></td><td class="wbar"><i style="width:${Math.max(0, (100 * r.perAp) / maxW)}%"></i></td></tr>`).join('')}</tbody></table></div>
       <p class="hint">Krit, Hit, Zauber-Hit, Expertise und Tempo pro 1 %, alles andere pro Punkt. ${weights.iterations.toLocaleString('de-DE')} Durchläufe je Wert, ± ist der 95-%-Fehlerbalken.</p>
+      <h4>Ausdauer und Rüstung je Profil</h4>
+      <div class="scroll"><table class="wt"><thead><tr><th>Profil</th><th class="num">Ausdauer</th><th class="num">Rüstung</th><th>Bedeutung</th></tr></thead><tbody>${profs.map((pw) => `
+        <tr><th>${esc(pw.name)}</th><td class="num"><b>${g(pw, 'sta')}</b></td><td class="num"><b>${g(pw, 'armor')}</b></td><td><small>${esc(pw.desc)}</small></td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">In AP. Hergeleitet, nicht simuliert: ${fmt(sv.health, 0)} HP (${SURVIVAL_ASSUMPTIONS.hpPerSta} je Ausdauer), ${fmt(sv.armor, 0)} Rüstung. Rüstung kürzt beim Questen die Esspause (Mob ungemindert ${fmt(SURVIVAL_ASSUMPTIONS.mobDpsPerLevel * enc.targetLevel, 0)} DPS). Überleben zählt nach Duell-Regel: 1 % mehr effektive HP = 1 % mehr DPS, Rüstung nur gegen ${fmt(100 * SURVIVAL_ASSUMPTIONS.physShare, 0)} % physische Gegner. Resilienz bleibt außen vor.</p>
+      <label class="f"><span>Profil für Pawn, Liste und Upgrades</span><select id="wprof">${profs.map((pw) => `<option value="${pw.id}"${pw.id === cur.id ? ' selected' : ''}>${esc(pw.name)}</option>`).join('')}</select></label>
       <h4>Kopieren</h4>
       <div class="copy">${([
-        ['addon', 'Für das Addon (/enhsim import)', weightsAddon(weights.weights, { baseDps: weights.baseDps, level: state.profile.level, scenario: PRESETS[state.enc.preset], ppm: state.profile.weaponProcPpm })],
-        ['pawn', 'Pawn-Importstring', weightsPawn(weights.weights, `EnhSim ${state.profile.level} ${PRESETS[state.enc.preset].replace(/ \(.*$/, '')}`)],
-        ['plain', 'Liste (Punkt als Dezimalzeichen)', weightsPlain(weights.weights)],
+        ['addon', 'Für das Addon (/enhsim import, alle Profile, umschalten mit /enhsim profil)', weightsAddonProfiles(profs, { baseDps: weights.baseDps, level: state.profile.level, scenario: PRESETS[state.enc.preset], ppm: state.profile.weaponProcPpm })],
+        ['pawn', `Pawn-Importstring (${cur.name})`, weightsPawn(cur.weights, `EnhSim ${state.profile.level} ${PRESETS[state.enc.preset].replace(/ \(.*$/, '')} ${cur.name}`)],
+        ['plain', `Liste (${cur.name}, Punkt als Dezimalzeichen)`, weightsPlain(cur.weights)],
       ] as [string, string, string][]).map(([id, label, text]) => `<label class="f"><span>${label}</span><textarea readonly rows="${id === 'plain' ? 6 : 3}" id="copy-${id}">${esc(text)}</textarea></label><button class="copybtn" data-copy="copy-${id}">Kopieren</button>`).join('')}</div>`;
   } else wb.innerHTML = '<p class="hint">Rechnet jeden Wert mit denselben Zufallszahlen nach, dauert ein paar Sekunden.</p>';
 
@@ -786,7 +798,8 @@ function onClick(e: Event) {
       return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra, max: isMax() }, (r) => { gearRes = r; });
     }
     case 'up-go': {
-      const iw: ItemWeights | undefined = weights ? Object.fromEntries(weights.weights.map((w) => [w.stat, Math.max(0, w.perAp)])) : undefined;
+      const wsel = weights && lastSum ? (weightProfiles(simProfile(), enc, lastSum.stats, weights).find((x) => x.id === (state.wprof ?? 'pvpLeveln'))?.weights ?? weights.weights) : weights?.weights;
+      const iw: ItemWeights | undefined = wsel ? Object.fromEntries(wsel.map((w) => [w.stat, Math.max(0, w.perAp)])) : undefined;
       const dpsPerAp = weights?.weights.find((w) => w.stat === 'ap')?.dpsPerPoint;
       const race = state.profile.race;
       const faction = race === 'dwarf' ? 'alliance' as const : race === 'skyborne' ? undefined : 'horde' as const;
@@ -850,6 +863,7 @@ function start() {
   document.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === 'tl-all') { timelineAll = el.checked; renderTimeline(); }
+    if (el.id === 'wprof') { state.wprof = el.value; save(); renderResults(); }
   });
   panel.addEventListener('contextmenu', (e) => {
     const b = (e.target as HTMLElement).closest('button[data-tal]') as HTMLButtonElement | null;

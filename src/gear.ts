@@ -194,6 +194,8 @@ export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | 
 /** Effekte eines gespeicherten Items neu einlesen (nach Parser-Updates). */
 export function refreshItem(it: GearItem): void {
   if (!it.tooltip) return;
+  // Ältere gespeicherte Items: Rüstung aus dem Tooltip nachtragen
+  if (it.stats.armor === undefined) { const a = parseItemTooltip(it.tooltip).armor; if (a) it.stats.armor = a; }
   if (it.weapon) { const p = applyItemRate(parseProcs(it.tooltip), it.itemId, it.weapon.speed); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
   const fx = itemEffects(it.tooltip, it.weapon, it.itemId);
   it.unmodeled = fx.unmodeled;
