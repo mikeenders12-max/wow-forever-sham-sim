@@ -105,6 +105,11 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Rüstungsformel | Rüstung / (Rüstung + 400 + 85·Level) | 🟡 | nach Fix 6 |
 | **Rüstung der Mobs** | 30·L + 0,4·L² (Elite ×1,1), Raidboss 3731 | 🔴 | **Größte Unbekannte für Nahkampfschaden.** Per Kampflog messbar |
 | **Lebenspunkte der Mobs** | 42 + 13·L + 0,8·L² (Elite ×3, Boss ×15) | 🔴 | Bestimmt die Kampfdauer beim Questen |
+| HP je Ausdauer | 10 | 🟡 | Classic-Regel. Probe: ein Ausdauer-Item an- und ausziehen, HP vergleichen |
+| Warchief's Blessing | +300 HP | ✅ | Export 52: 2300 → 2600 HP bei gleicher Ausdauer |
+| **Mob-Schaden (für Rüstungs-Gewicht)** | 0,9 · Mob-Level DPS ungemindert (Level 55 ≈ 50) | 🔴 | Per Kampflog messbar (Schaden je Mob) |
+| Essen | 72 HP/s auf 55–60 (2148 HP / 30 s), darunter Classic-Stufen | 🟡 | |
+| Anteil physischer Gegner im PvP | 55 % | 🔴 | Annahme, Gegner unbekannt. Resilienz bewusst nicht berücksichtigt |
 
 ### Zauber
 

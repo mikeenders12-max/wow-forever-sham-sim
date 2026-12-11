@@ -33,11 +33,13 @@ export interface Stats {
   expertise: number;
   /** Nahkampftempo in % (z. B. Benutzen-Effekte, gemittelt) */
   haste: number;
+  /** Rüstung von Items (Grundrüstung und Bonusrüstung), nur für die Überlebenswerte */
+  armor: number;
 }
 
 export const EMPTY_STATS: Stats = {
   str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
-  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0,
+  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0, armor: 0,
 };
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
@@ -115,6 +117,11 @@ export interface Profile {
   pullWithLightningBolt?: boolean;
   /** Proc-Buffs von Waffe, Schmuck und Rüstung (Tempo/AP/Werte auf Zeit), werden im Kampf gewürfelt */
   procBuffs?: ProcBuff[];
+  /**
+   * Für Ausdauer-/Rüstungs-Gewichte (aus dem Export): Lebenspunkte ohne Ausdauer
+   * (HP − 10 · Ausdauer, ohne HP-Buffs) und Rüstung, die nicht von Items oder Beweglichkeit kommt.
+   */
+  survival?: { baseHealth: number; extraArmor: number };
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';

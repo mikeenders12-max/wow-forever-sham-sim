@@ -58,7 +58,15 @@ export interface WeightPrecision {
   onProgress?: (iterations: number, worstErrAp: number) => void;
 }
 
-export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1, prec: WeightPrecision = {}): { baseDps: number; weights: WeightResult[]; iterations: number } {
+export interface WeightRun {
+  baseDps: number;
+  weights: WeightResult[];
+  iterations: number;
+  /** Anteil der Zeit im Kampf (ohne Trinkpausen und Laufwege), für die Überlebenswerte */
+  fightShare: number;
+}
+
+export function statWeights(profile: Profile, enc: Encounter, iterations = 3000, seed = 1, prec: WeightPrecision = {}): WeightRun {
   const baseStats = computeStats(profile, enc).stats;
   const entries = Object.entries(WEIGHT_DELTAS) as [WeightStat, number][];
   const variants = entries.map(([stat, delta]) => {
@@ -66,6 +74,8 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
     return { stat, delta, p, st: computeStats(p, enc).stats, sum: 0, sumSq: 0 };
   });
   let baseSum = 0;
+  let durSum = 0;
+  let drinkSum = 0;
   let n = 0;
   const finish = (): WeightResult[] => {
     const res = variants.map((v) => {
@@ -81,8 +91,12 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
   };
   while (n < iterations) {
     const s = seed + n * 7919;
-    const base = simulateOnce(profile, enc, s, baseStats).dps;
+    const r0 = simulateOnce(profile, enc, s, baseStats);
+    const base = r0.dps;
     baseSum += base;
+    durSum += r0.duration;
+    // Trinken und Laufwege zwischen Mobs sind keine Kampfzeit
+    drinkSum += (r0.drinkTime ?? 0) + Math.max(0, (enc.chainCount ?? 1) - 1) * (enc.chainCount && enc.chainCount > 1 ? enc.chainGap ?? 4 : 0);
     for (const v of variants) {
       const d = simulateOnce(v.p, enc, s, v.st).dps - base;
       v.sum += d;
@@ -103,5 +117,5 @@ export function statWeights(profile: Profile, enc: Encounter, iterations = 3000,
       if (prec.target && done && n >= (prec.target.minIter ?? 1000)) break;
     }
   }
-  return { baseDps: baseSum / n, weights: finish(), iterations: n };
+  return { baseDps: baseSum / n, weights: finish(), iterations: n, fightShare: durSum > 0 ? Math.max(0.05, 1 - drinkSum / durSum) : 1 };
 }
