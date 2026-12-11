@@ -1,0 +1,11 @@
+{
+  "name": "Orc Level 60, Raid (Beispiel-Gear)",
+  "level": 60,
+  "race": "orc",
+  "weapon": { "min": 157, "max": 236, "speed": 3.6, "twoHand": true, "type": "axe" },
+  "gear": { "str": 140, "agi": 80, "sta": 120, "int": 60, "crit": 4, "hit": 5, "ap": 60 },
+  "talents": { "thunderingStrikes": 5, "mentalDexterity": 3, "elementalWeapons": 3, "improvedLightningShield": 3, "shamanisticFocus": 1, "flurry": 5, "stormstrike": 1, "improvedStormstrike": 2, "ancestralKnowledge": 5, "spiritWeapons": 1, "toughness": 5, "rageOfTheFarseer": 1, "elementalDevastation": 3, "concussion": 5, "callOfFlame": 3 },
+  "imbue": "windfury",
+  "buffs": ["strengthOfEarth5", "graceOfAir3", "markOfTheWild7", "battleShout7", "blessingOfKings", "manaSpring4"],
+  "consumables": ["elixirOfTheMongoose", "jujuPower", "denseSharpeningStone", "majorManaPotion"]
+}

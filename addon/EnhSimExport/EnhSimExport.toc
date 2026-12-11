@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: EnhSim Export
+## Notes: Export für den Enhancement-Sim (/enhexport) und Upgrade-Anzeige mit den Stat Weights aus dem Sim (/enhsim).
+## Version: 0.6.0
+## SavedVariables: EnhSimExportDB
+
+EnhSimExport.lua
+LootData.lua
+EnhSimAdvisor.lua
