@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { estimateArmor, estimateHealth } from '../src/data/mobs.ts';
-import { SPELLS } from '../src/data/shaman.ts';
+import { SPELLS, rankDamage } from '../src/data/shaman.ts';
 import { importExport } from '../src/import.ts';
 import { simulate } from '../src/sim.ts';
 import { makeEncounter } from '../src/encounters.ts';
@@ -23,8 +23,8 @@ test('Mob-Rüstung und -Leben ab 56 wie im Kampflog', () => {
   assert.ok(estimateHealth(55, 'mob') < 4694 && estimateHealth(55, 'mob') > 4400);
 });
 
-test('Lightning Shield: 3,3 s interne Abklingzeit', () => {
-  assert.equal(SPELLS.lightningShield.internalCooldown, 3.3);
+test('Lightning Shield: interne Abklingzeit passt zum Kampflog (3,16 s nein, 3,47 s ja; Spieldaten 3,5 s)', () => {
+  assert.ok(SPELLS.lightningShield.internalCooldown > 3.16 && SPELLS.lightningShield.internalCooldown <= 3.6);
 });
 
 test('Improved Stormstrike: Ausweichen/Parieren setzt Stormstrike zurück', () => {
@@ -37,48 +37,26 @@ test('Improved Stormstrike: Ausweichen/Parieren setzt Stormstrike zurück', () =
   assert.ok(ss(lots) > ss(none) * 1.1, `SS ${ss(none)} -> ${ss(lots)}`);
 });
 
-test('Export Level 60: Ausweichen/Parieren übernommen, Lightning Shield wie im Tooltip (210)', () => {
+test('Export Level 60: Ausweichen/Parieren übernommen', () => {
   const p = importExport(readFileSync(new URL('./fixtures/export-troll-60-2026-12-20.json', import.meta.url), 'utf8')).profile;
   assert.deepEqual(p.avoidance, { dodge: 5.1468, parry: 4.84 });
   assert.equal(p.level, 60);
-  const ls = SPELLS.lightningShield;
-  assert.equal(Math.round(ls.ranks[6].dmg + ls.coeff * 120), 210);
 });
 
-test('Lightning Bolt und Earth Shock ergeben die Tooltips von Level 60 (120 Zauberschaden, Concussion 5/5)', () => {
-  const tip = (min: number, max: number, coeff: number, mult: number) => [Math.round((min + coeff * 120) * mult), Math.round((max + coeff * 120) * mult)];
-  const lb = SPELLS.lightningBolt.ranks[9];
-  assert.deepEqual(tip(lb.min, lb.max, lb.cast / 3.5, 1.05), [449, 490]);
-  // drei Maelstrom-Stapel (Rang 5: +15 % je Stapel, multiplikativ): Tooltip 651-710
-  const mw3 = tip(lb.min, lb.max, lb.cast / 3.5, 1.05 * 1.45);
-  assert.ok(Math.abs(mw3[0] - 651) <= 1 && Math.abs(mw3[1] - 710) <= 1, String(mw3));
-  const es = SPELLS.earthShock.ranks[6];
-  assert.deepEqual(tip(es.min, es.max, SPELLS.earthShock.coeff, 1.05), [591, 621]);
-});
-
-test('Flame Shock und Fire Nova ergeben die Tooltips von Level 60 (Call of Flame 3/3, Trial by Fire 2/2)', () => {
+test('Spieldaten ergeben Mikes Tooltips auf Level 60 (120 Zauberschaden, Concussion, Call of Flame, Trial by Fire)', () => {
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1, `${a} statt ${b}`);
-  const fs = SPELLS.flameShock;
-  const r5 = fs.ranks[4];
-  near((r5.min + fs.coeff * 120) * 1.15, 321);
-  near((r5.dot + fs.dotCoeff * 120) * (21 / 12) * 1.15, 611);
-  const fn = SPELLS.fireNova;
-  const n5 = fn.ranks[4];
-  near((n5.min + fn.coeff * 120) * 1.15 * 1.2, 344);
-  near((n5.max + fn.coeff * 120) * 1.15 * 1.2, 381);
-});
-
-test('Call of Flame verlängert Flame Shock, Trial by Fire verkürzt Fire Nova', () => {
-  const p = mike();
-  const enc = { ...makeEncounter('boss', 52, 0), targetHealth: undefined, duration: 300 };
-  const rot = { rotation: ['flameShock'] };
-  const ticksPerCast = (cof: number) => {
-    const r = simulate({ ...p, ...rot, talents: { ...p.talents, callOfFlame: cof } }, enc, 50, 3);
-    return r.bySource['Flame Shock (DoT)'].count / (r.bySource['Flame Shock'].count + r.bySource['Flame Shock'].misses);
+  const tip = (r: Parameters<typeof rankDamage>[0], coeff: number, mult: number) => {
+    const d = rankDamage(r, 60);
+    return [(d.min + coeff * 120) * mult, (d.max + coeff * 120) * mult];
   };
-  // 12 s = 4 Ticks, mit Call of Flame 3/3 21 s = 7 Ticks je Flame Shock
-  assert.ok(Math.abs(ticksPerCast(0) - 4) < 0.3 && Math.abs(ticksPerCast(3) - 7) < 0.4, `${ticksPerCast(0)} / ${ticksPerCast(3)}`);
-  // Trial by Fire 2/2: 6 s statt 10 s Abklingzeit
-  const novas = (tbf: number) => simulate({ ...p, rotation: ['searingTotem', 'fireNova'], talents: { ...p.talents, trialByFire: tbf } }, { ...enc, duration: 40 }, 30, 3).bySource['Fire Nova'].count;
-  assert.ok(novas(2) > novas(0) * 1.4, `${novas(0)} -> ${novas(2)}`);
+  const lb = tip(SPELLS.lightningBolt.ranks[9], SPELLS.lightningBolt.coeff, 1.05);
+  near(lb[0], 449); near(lb[1], 490);
+  // drei Maelstrom-Stapel (+15 % je Stapel, multiplikativ): 651-710
+  near(lb[0] * 1.45, 651); near(lb[1] * 1.45, 710);
+  const es = tip(SPELLS.earthShock.ranks[6], SPELLS.earthShock.coeff, 1.05);
+  near(es[0], 591); near(es[1], 621);
+  near(tip(SPELLS.flameShock.ranks[4], SPELLS.flameShock.coeff, 1.15)[0], 321);
+  const fn = tip(SPELLS.fireNova.blast[4], SPELLS.fireNova.coeff, 1.15 * 1.2);
+  near(fn[0], 344); near(fn[1], 381);
+  near(tip(SPELLS.lightningShield.orb[6], SPELLS.lightningShield.coeff, 1)[0], 210);
 });

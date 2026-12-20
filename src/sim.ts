@@ -3,11 +3,13 @@
  */
 import { attackTable, armorReduction, levelResistReduction, rollAttack, spellHitChance, type AttackTable } from './combat.ts';
 import { estimateArmor } from './data/mobs.ts';
-import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE, WINDFURY_WEAPON } from './data/shaman.ts';
+import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE, WINDFURY_WEAPON, rankDamage } from './data/shaman.ts';
+import { effectAvg, effectRange, periodicEffect } from './data/spellDb.ts';
 import { Rng } from './rng.ts';
 import { agiPerCrit, computeStats, rankAt, type CharStats } from './stats.ts';
 import { withSetBonuses } from './sets.ts';
 import type { CostKey, Encounter, ProcTrigger, Profile, Weapon, WeaponProc } from './types.ts';
+import { EleFight } from './elemental.ts';
 
 /** Normalisiertes Waffentempo für Fähigkeiten wie Stormstrike */
 export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
@@ -20,6 +22,11 @@ export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
  * der Mob-Schläge (320 Schläge); Export Level 55 zeigte 7,1 % / 4,7 % im Charakterbogen.
  */
 export const DEFAULT_AVOIDANCE = { dodge: 5, parry: 5 };
+
+/** Krit-Multiplikator von Zaubern: Bonus 50 %, Elemental Fury +20 % je Punkt auf den Bonus (5/5: x2,0) */
+export function spellCritMult(elementalFury: number): number {
+  return 1 + (C.spellCritMultiplier - 1) * (1 + TE.elementalFuryPerRank * elementalFury);
+}
 
 /** Maelstrom Weapon: Procs pro Minute je nach Rang (Rang 1: 6 laut Tooltip, 5/5: 10 laut Kampflogs) */
 export function maelstromPpm(rank: number): number {
@@ -131,6 +138,8 @@ class Fight {
   readonly useProcs: WeaponProc[];
   /** Mittlere Schadensminderung von Zaubern durch Level-Resistenz (Classic: 8 Resistenz je Level über dir) */
   readonly spellResistMult: number;
+  /** Magieschaden-Multiplikator durch Debuffs (Curse of the Elements) */
+  readonly magicTaken: number;
   sources: Record<string, SourceStats> = {};
   /** Kampfprotokoll (nur für die Ablauf-Ansicht) */
   log?: LogEntry[];
@@ -156,7 +165,8 @@ class Fight {
     const avail = new Set(availableAbilities(p, enc));
     this.rotation = ((p.rotation as AbilityId[] | undefined) ?? DEFAULT_ROTATION).filter((a) => avail.has(a));
     this.useProcs = (p.weapon.procs ?? []).filter((x) => x.use);
-    this.spellResistMult = 1 - levelResistReduction(p.level, enc.targetLevel);
+    this.magicTaken = enc.curseOfElements ? 1.1 : 1;
+    this.spellResistMult = (1 - levelResistReduction(p.level, enc.targetLevel, enc.curseOfElements ? 75 : 0)) * this.magicTaken;
     this.damageVsMult = 1 + ((enc.creatureType && p.setMods?.damageVs?.[enc.creatureType]) || 0) / 100;
   }
 
@@ -466,7 +476,7 @@ class Fight {
     const procCrit = this.p.procBuffs ? this.procStat('spellCrit') : 0;
     const crit = canCrit && this.rng.chance((this.s.spellCrit + extra + procCrit) / 100);
     if (crit) {
-      dmg *= C.spellCritMultiplier;
+      dmg *= spellCritMult(this.tal('elementalFury'));
       if (this.tal('elementalDevastation') > 0) this.edUntil = this.t + TE.elementalDevastationDuration;
     }
     this.deal(name, dmg, crit);
@@ -547,7 +557,8 @@ class Fight {
           mult *= 1 + SPELLS.stormstrike.buffBonus;
           this.ssBuffUntil = -1;
         }
-        this.spellDamage('Earth Shock', r.min, r.max, SPELLS.earthShock.coeff, true, mult);
+        const d = rankDamage(r, lvl);
+        this.spellDamage('Earth Shock', d.min, d.max, SPELLS.earthShock.coeff, true, mult);
         this.afterDamageSpell();
         this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
@@ -559,14 +570,14 @@ class Fight {
         const r = rankAt(SPELLS.flameShock.ranks, lvl, KR.flameShock)!;
         if (!this.spend(this.red('flameShock', this.ccCost(this.shockCost(r.mana))), 'shock')) return false;
         this.afterDamageSpell();
-        // Concussion wirkt nur auf LB/CL/ES; Call of Flame auf Flame Shock (Tooltip Level 60)
+        // Forever: Concussion wirkt nicht auf Flame Shock, Call of Flame schon (Treffer, DoT, Dauer)
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
-        if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
+        const d = rankDamage(r, lvl);
+        if (this.spellDamage('Flame Shock', d.min, d.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
           const fs = SPELLS.flameShock;
-          const interval = fs.dotDuration / fs.dotTicks;
-          // gleiche Ticks, Call of Flame verlängert die Dauer (3/3: 21 s = 7 Ticks)
-          const duration = fs.dotDuration + TE.callOfFlameFlameShockSec * this.tal('callOfFlame');
-          this.dot = { until: t + duration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.spellPower('fire')) / fs.dotTicks) * mult };
+          const dur = fs.dotDuration + TE.callOfFlameFsDurationPerRank * this.tal('callOfFlame');
+          const per = periodicEffect(r.db)!;
+          this.dot = { until: t + dur, nextTick: t + fs.tickInterval, tick: (effectAvg(per, lvl) + fs.dotCoeffPerTick * this.s.spFire) * mult };
         }
         this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
@@ -585,7 +596,8 @@ class Fight {
         if (this.remainingEstimate() < 8) return false;
         const r = rankAt(SPELLS.searingTotem.ranks, lvl, KR.searingTotem)!;
         if (!this.spend(this.red('searingTotem', r.mana), 'other')) return false;
-        this.totem = { until: t + r.duration, nextTick: t + 0.5, min: r.min, max: r.max };
+        const atk = effectRange(SPELLS.searingTotem.attack[r.rank - 1].effects[0], lvl);
+        this.totem = { until: t + (r.db.durationMs ?? 0) / 1000, nextTick: t + SPELLS.searingTotem.firstAttack, min: atk.min, max: atk.max };
         this.gcdUntil = t + C.totemGcd;
         return true;
       }
@@ -597,7 +609,7 @@ class Fight {
         const r = rankAt(SPELLS.lightningBolt.ranks, lvl, KR.lightningBolt)!;
         const red = Math.min(1, TE.maelstromReductionPerStack * this.mwStacks);
         const cost = r.mana * (1 - TE.convectionPerRank * this.tal('convection')) * (1 - red);
-        const spellHaste = (t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1) * (1 + (this.p.setMods?.spellHaste ?? 0) / 100);
+        const spellHaste = this.s.spellHaste * (t < this.berserkUntil ? 1 + RACIALS.berserking.haste : 1) * (1 + (this.p.setMods?.spellHaste ?? 0) / 100);
         const castTime = (r.cast * (1 - red)) / spellHaste;
         if (!this.spend(this.red('lightningBolt', this.ccCost(cost)), 'lightningBolt', castTime)) return false;
         let mult = 1 + TE.concussionPerRank * this.tal('concussion');
@@ -607,7 +619,8 @@ class Fight {
           this.ssBuffUntil = -1;
         }
         // Vereinfachung: Schaden sofort, Nahkampf pausiert bis Zauberende
-        this.spellDamage('Lightning Bolt (Maelstrom)', r.min, r.max, r.cast / 3.5, true, mult);
+        const d = rankDamage(r, lvl);
+        this.spellDamage('Lightning Bolt (Maelstrom)', d.min, d.max, SPELLS.lightningBolt.coeff, true, mult);
         this.afterDamageSpell();
         this.mwStacks = 0;
         this.castEnd = t + castTime;
@@ -622,9 +635,10 @@ class Fight {
         const r = rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova)!;
         if (!this.spend(this.red('fireNova', this.ccCost(r.mana)), 'other')) return false;
         this.afterDamageSpell();
-        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + TE.trialByFireNovaPerRank * this.tal('trialByFire'));
-        this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult, 'fire');
-        this.cd[id] = t + SPELLS.fireNova.cooldown - TE.trialByFireNovaCdPerRank * this.tal('trialByFire');
+        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + TE.trialByFirePerRank * this.tal('trialByFire'));
+        const d = effectRange(SPELLS.fireNova.blast[r.rank - 1].effects[0], lvl);
+        this.spellDamage('Fire Nova', d.min, d.max, SPELLS.fireNova.coeff, true, mult, 'fire');
+        this.cd[id] = t + SPELLS.fireNova.cooldown - TE.trialByFireCdPerRank * this.tal('trialByFire');
         this.gcdUntil = t + C.gcd;
         return true;
       }
@@ -633,6 +647,14 @@ class Fight {
 
   /** Manatrank (ohne GCD), sobald er nicht überfüllen würde */
   usePotion() {
+    const rune = this.s.manaRune;
+    if (rune && (this.cd.rune ?? 0) <= this.t && this.mana <= this.s.maxMana - rune.max) {
+      const g = this.rng.range(rune.min, rune.max);
+      this.mana = Math.min(this.s.maxMana, this.mana + g);
+      this.cd.rune = this.t + 120;
+      this.src('Rune (Mana)').count++;
+      if (this.log) this.log.push({ t: this.t, type: 'cast', name: 'manaRune', amount: g, mana: this.mana, cdUntil: this.cd.rune });
+    }
     const pot = this.s.manaPotion;
     if (!pot || (this.cd.potion ?? 0) > this.t) return;
     if (this.mana > this.s.maxMana - pot.max) return;
@@ -681,7 +703,8 @@ class Fight {
     this.regen(r.cast);
     this.t += r.cast;
     this.lastSpend = this.t; // 5-Sekunden-Regel ab Zauberende
-    this.spellDamage('Lightning Bolt (Pull)', r.min, r.max, r.cast / 3.5, true, 1 + TE.concussionPerRank * this.tal('concussion'));
+    const d = rankDamage(r, this.p.level);
+    this.spellDamage('Lightning Bolt (Pull)', d.min, d.max, SPELLS.lightningBolt.coeff, true, 1 + TE.concussionPerRank * this.tal('concussion'));
     this.afterCast();
     this.nextSwing = this.t;
     this.mobNextSwing = this.t + 0.5;
@@ -722,12 +745,13 @@ class Fight {
           this.lsReadyAt = this.t + SPELLS.lightningShield.internalCooldown;
           const r = rankAt(SPELLS.lightningShield.ranks, this.p.level, this.p.knownRanks?.lightningShield)!;
           const mult = 1 + TE.improvedLightningShieldPerRank * this.tal('improvedLightningShield');
-          this.spellDamage('Lightning Shield', r.dmg, r.dmg, SPELLS.lightningShield.coeff, false, mult);
+          const orb = effectAvg(SPELLS.lightningShield.orb[r.rank - 1].effects[0], this.p.level);
+          this.spellDamage('Lightning Shield', orb, orb, SPELLS.lightningShield.coeff, false, mult);
         }
       }
       if (this.dot.until >= this.t && this.t >= this.dot.nextTick) {
-        this.deal('Flame Shock (DoT)', this.dot.tick);
-        this.dot.nextTick += SPELLS.flameShock.dotDuration / SPELLS.flameShock.dotTicks;
+        this.deal('Flame Shock (DoT)', this.dot.tick * this.magicTaken);
+        this.dot.nextTick += SPELLS.flameShock.tickInterval;
       }
       for (const d of this.procDots) {
         if (d.until >= this.t - 1e-9 && this.t >= d.nextTick - 1e-9) { this.deal(d.name, d.tick); d.nextTick += d.interval; }
@@ -735,7 +759,7 @@ class Fight {
       if (this.procDots.length) this.procDots = this.procDots.filter((d) => d.nextTick <= d.until + 1e-9);
       if (this.totem.until > this.t && this.t >= this.totem.nextTick) {
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
-        this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, false, mult, 'fire');
+        this.spellDamage('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, true, mult, 'fire');
         this.totem.nextTick += SPELLS.searingTotem.interval;
       }
       this.syncSwing();
@@ -802,13 +826,14 @@ export interface LogEntry {
 /** Ein einzelner Kampf mit Protokoll (Ablauf-Ansicht). */
 export function simulateLog(profile: Profile, enc: Encounter, seed = 1): { result: FightResult; log: LogEntry[] } {
   const { stats } = computeStats(profile, enc);
-  const f = new Fight(profile, enc, seed, stats);
+  const f = profile.spec === 'elemental' ? new EleFight(profile, enc, seed, stats) : new Fight(profile, enc, seed, stats);
   f.log = [];
   const result = f.run();
   return { result, log: f.log };
 }
 
 export function simulateOnce(profile: Profile, enc: Encounter, seed: number, stats?: CharStats): FightResult {
+  if (profile.spec === 'elemental') return new EleFight(profile, enc, seed, stats).run();
   return new Fight(profile, enc, seed, stats).run();
 }
 

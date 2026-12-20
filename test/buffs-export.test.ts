@@ -49,3 +49,20 @@ test('Kampf-Effekte beim Export überspringen den Abgleich', () => {
   assert.deepEqual(d.combat, ['Flurry']);
   assert.deepEqual(d.unknown, []);
 });
+
+test('Export Level 55 mit Warchief, Windfury-Imbue, Reittier und Forever-Auren: alles stimmt', () => {
+  const r = importExport(readFileSync(new URL('./fixtures/export-troll-55-v6.json', import.meta.url), 'utf8'));
+  assert.equal(r.detected.imbue, 'windfury');
+  assert.deepEqual(r.detected.buffs, ['warchiefsBlessing']);
+  assert.deepEqual(r.detected.unknown, ['Emerald Raptor', 'Authority', 'Stolen Power']);
+  assert.equal(r.totals.length, 6);
+  assert.ok(r.totals.every((t) => t.ok), JSON.stringify(r.totals));
+  assert.ok(r.warnings.some((w) => w.startsWith('Buffs ohne Einfluss')));
+});
+
+test('Addon 0.6.1: Aura-Tooltips im Export, Werte außerhalb des Waldes stimmen ebenfalls', () => {
+  const r = importExport(readFileSync(new URL('./fixtures/export-troll-55-v61.json', import.meta.url), 'utf8'));
+  assert.deepEqual(r.detected.unknown, []);
+  assert.ok(r.totals.every((t) => t.ok), JSON.stringify(r.totals));
+  assert.equal(r.totals.find((t) => t.name === 'Angriffskraft')?.game, 611);
+});

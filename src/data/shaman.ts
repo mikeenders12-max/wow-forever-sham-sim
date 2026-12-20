@@ -6,6 +6,7 @@
  * sollen per Addon-Export (Tooltips) oder Kampflog geprüft und hier ersetzt werden.
  */
 import type { Meta, Race, Stats } from '../types.ts';
+import { SPELL_DB, damageEffect, effectRange, type DbRank, type DbSpellKey } from './spellDb.ts';
 
 // ---------------------------------------------------------------- Grundwerte
 
@@ -30,17 +31,27 @@ export const RACE_MODS: Record<Race, { meta: Meta; str: number; agi: number; sta
 
 /** Grund-Mana des Schamanen nach Level (Stützpunkte, dazwischen linear). */
 export const BASE_MANA = {
-  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 aus Export (3548 Mana bei 167 Int); Level 60 = 1520 laut wowsims/forever; übrige Punkte geschätzt' } as Meta,
-  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [60, 1520]] as [number, number][],
+  meta: { status: 'geschätzt', quelle: 'Level 52 = 1323 (3548 Mana bei 167 Int) und 55 = 1395 (3860 Mana bei 183 Int) aus Exporten; Level 60 = 1520 laut wowsims/forever; übrige Punkte geschätzt' } as Meta,
+  points: [[1, 55], [10, 230], [20, 470], [30, 740], [40, 1010], [52, 1323], [55, 1395], [60, 1520]] as [number, number][],
 };
 
 export const COMBAT_CONSTANTS = {
   meta: { status: 'classic', quelle: 'Classic-1.12-Formeln; Forever nutzt Expertise statt Waffenskill' } as Meta,
   baseMeleeCrit: 1.7,
-  baseSpellCrit: 2.2,
+  /** Zauber-Grundkrit Schamane: wowsims/forever ExtraClassBaseStats 2,3 (Classic 2,2) */
+  baseSpellCrit: 2.3,
   /** Agilität pro 1 % Crit auf Level 60; darunter skaliert (siehe stats.ts) */
   agiPerCritAt60: 20,
-  intPerSpellCritAt60: 59.5,
+  /**
+   * Gemessen aus Mikes Exporten (Charakterfenster, Krit-Items zählen für Nahkampf und Zauber):
+   * Level 52: 92 Agi -> 5,087 % (18,09 Agi je 1 %), 167 Int -> 3,34 % (50,0 Int je 1 %)
+   * Level 55: 67 Agi -> 3,445 % (19,45), 183 Int -> 3,404 % (53,76)
+   * Die Kurve ist nicht linear; zwischen den Messpunkten und Level 60 wird interpoliert, darunter skaliert.
+   */
+  agiPerCritPoints: [[52, 18.086], [55, 19.448], [60, 20]] as [number, number][],
+  intPerSpellCritPoints: [[52, 50.0], [55, 53.763], [60, 1 / 0.0169]] as [number, number][],
+  /** 0,0169 % Zauberkrit je Int auf 60 (Spieldaten PlayerExpectedStat über wowsims/forever) = 59,17 Int je 1 % */
+  intPerSpellCritAt60: 1 / 0.0169,
   /** Expertise: % weniger Dodge/Parry pro Punkt (Annahme nach TBC-Logik) */
   expertisePerPoint: 0.25,
   meleeCritMultiplier: 2.0,
@@ -70,74 +81,67 @@ export const COMBAT_CONSTANTS = {
 
 // ---------------------------------------------------------------- Spells
 
-export interface DamageRank { level: number; min: number; max: number; mana: number }
+/** Ein Zauberrang: Lernlevel, Grundkosten und Zauberzeit aus den Spieldaten, Schaden über `db` (levelabhängig). */
+export interface SpellRank { level: number; rank: number; mana: number; cast: number; db: DbRank }
+
+function ranksOf(key: DbSpellKey): SpellRank[] {
+  return SPELL_DB[key].map((r) => ({ level: r.level, rank: r.rank, mana: r.cost ?? 0, cast: (r.castMs ?? 0) / 1000, db: r }));
+}
+
+/** Schadensspanne eines Rangs auf einem Spielerlevel (ohne Zauberschaden) */
+export function rankDamage(r: SpellRank | DbRank, level: number): { min: number; max: number } {
+  const db = 'db' in r ? r.db : r;
+  const e = damageEffect(db);
+  return e ? effectRange(e, level) : { min: 0, max: 0 };
+}
+
+const DB_META: Meta = {
+  status: 'forever-quelle',
+  quelle: 'Forever-Spieldaten Build 1.60.1.71139 (über wowsims/forever): Grundschaden + PPL je Level bis MaxLevel, Streuung, Koeffizient, Kosten, Zauberzeit. Abgeglichen mit Mikes Tooltips Level 52 (Tooltip = Spieldaten + Koeffizient x 76 Zauberschaden)',
+};
 
 /**
- * Quelle „Export Level 52“: Tooltips aus Mikes Addon-Export (Client 1.60.1, 2026-12-04).
- * Manakosten im Tooltip sind schon um Talente reduziert; hier stehen die zurückgerechneten
- * Grundkosten (Shamanistic Focus 45 %, Convection 10 %, Totem-Relikt -5 geprüft).
- * Zauberzeiten im Export waren um 15 % Tempo verkürzt (unbekannter Buff), hier ohne Tempo.
- * Lernlevel der Ränge sind Classic-Werte; höhere Ränge kommen in Forever teils von Tafeln (Tablets).
+ * Alle Ränge, Kosten, Zauberzeiten und Schadenswerte stammen aus den Forever-Spieldaten (src/data/spellDb.json).
+ * Bis 2026-12-05 standen hier Tooltip-Werte aus Mikes Export; die enthielten den Zauberschaden schon
+ * (76 Punkte), der Sim hat ihn dann noch einmal addiert. Lernlevel ebenfalls aus den Spieldaten;
+ * höhere Ränge kommen in Forever teils von Tafeln (Tablets), dafür gibt es profile.knownRanks.
  */
-
 export const SPELLS = {
-  earthShock: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60 (2026-12-20), zurückgerechnet: Grundwert = Tooltip / 1,05 (Concussion) − 0,386 · 120 Zauberschaden, Mana = Tooltip / 0,55 (Shamanistic Focus). R7 = Classic, passt zum Kampflog. Alte Tabelle R1-R6 enthielt den Zauberschaden von Level 52 schon' } as Meta,
-    coeff: 0.386,
-    ranks: [
-      { level: 4, min: 21, max: 24, mana: 29 },
-      { level: 8, min: 38, max: 41, mana: 51 },
-      { level: 14, min: 69, max: 74, mana: 85 },
-      { level: 24, min: 131, max: 140, mana: 145 },
-      { level: 36, min: 241, max: 256, mana: 240 },
-      { level: 48, min: 379, max: 402, mana: 345 },
-      { level: 60, min: 517, max: 545, mana: 450 },
-    ] as DamageRank[],
-  },
+  earthShock: { meta: DB_META, coeff: 0.386, ranks: ranksOf('earthShock') },
   flameShock: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60 (2026-12-20), zurückgerechnet: Sofortschaden = Tooltip / 1,15 (Call of Flame 3/3) − 0,214 · 120 Zauberschaden; DoT = Tooltip / 1,15 / (21/12) − 0,1 · 120 (Grundwert für 12 s, Call of Flame verlängert um 3 s je Punkt); Mana = Tooltip / 0,55 (Shamanistic Focus)' } as Meta,
+    meta: DB_META,
     coeff: 0.214,
-    dotCoeff: 0.1,
+    /** Koeffizient je Tick (Spieldaten-Konvention, wie wowsims: BonusCoefficient pro Tick) */
+    dotCoeffPerTick: 0.1,
+    tickInterval: 3,
     dotDuration: 12,
-    dotTicks: 4,
-    ranks: [
-      { level: 10, min: 28, max: 28, dot: 64, mana: 51 },
-      { level: 18, min: 55, max: 55, dot: 84, mana: 91 },
-      { level: 28, min: 100, max: 100, dot: 132, mana: 155 },
-      { level: 40, min: 171, max: 171, dot: 204, mana: 245 },
-      { level: 52, min: 253, max: 253, dot: 292, mana: 340 },
-    ],
+    ranks: ranksOf('flameShock'),
   },
+  frostShock: { meta: DB_META, coeff: 0.386, ranks: ranksOf('frostShock') },
   lightningBolt: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60 ohne Maelstrom-Stapel (2026-12-20), zurückgerechnet: Grundwert = Tooltip / 1,05 (Concussion 5/5) − Zauberzeit/3,5 · 120 Zauberschaden. R1-R3 = Classic. Die alte Tabelle (Tooltip Level 52) enthielt den damaligen Zauberschaden schon und zählte ihn doppelt' } as Meta,
-    ranks: [
-      { level: 1, min: 15, max: 18, mana: 10, cast: 1.5 },
-      { level: 8, min: 28, max: 33, mana: 25, cast: 2.0 },
-      { level: 14, min: 49, max: 58, mana: 40, cast: 2.5 },
-      { level: 20, min: 70, max: 81, mana: 55, cast: 2.5 },
-      { level: 26, min: 105, max: 120, mana: 80, cast: 2.5 },
-      { level: 32, min: 144, max: 163, mana: 105, cast: 2.5 },
-      { level: 38, min: 188, max: 210, mana: 130, cast: 2.5 },
-      { level: 44, min: 233, max: 262, mana: 155, cast: 2.5 },
-      { level: 50, min: 286, max: 320, mana: 185, cast: 2.5 },
-      { level: 56, min: 342, max: 381, mana: 215, cast: 2.5 },
-    ],
+    meta: DB_META,
+    coeff: 0.714,
+    ranks: ranksOf('lightningBolt'),
+    /** Lightning Overload: eigener Zauber je Rang mit halbem Schaden und halbem Koeffizienten, kostet nichts */
+    overload: SPELL_DB.lightningBoltOverload,
+  },
+  chainLightning: {
+    meta: DB_META,
+    coeff: 0.714,
+    ranks: ranksOf('chainLightning'),
+    overload: SPELL_DB.chainLightningOverload,
+    cooldown: 6,
+    targets: 3,
+    jumpMult: 0.7,
   },
   lightningShield: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52 (R1-R6); interne Abklingzeit aus Kampflog 2026-12-20: Treffer nach 3,16 s löste nicht aus, nach 3,47 s schon → 3,3 s; Koeffizient 0,1 aus Tooltip Level 60 (R7 210 bei 120 Zauberschaden, Grundwert 198), Kampflog 212-221' } as Meta,
-    coeff: 0.1,
+    meta: { ...DB_META, quelle: `${DB_META.quelle}; 3 Kugeln, höchstens eine alle 3,5 s (ICD aus den Spieldaten)` } as Meta,
+    coeff: 0.267,
     charges: 3,
     duration: 600,
-    internalCooldown: 3.3,
-    ranks: [
-      { level: 8, dmg: 33, mana: 45 },
-      { level: 16, dmg: 44, mana: 80 },
-      { level: 24, dmg: 60, mana: 125 },
-      { level: 32, dmg: 84, mana: 180 },
-      { level: 40, dmg: 116, mana: 240 },
-      { level: 48, dmg: 154, mana: 305 },
-      { level: 56, dmg: 198, mana: 370 },
-    ],
+    internalCooldown: 3.5,
+    ranks: ranksOf('lightningShield'),
+    orb: SPELL_DB.lightningShieldTriggered,
   },
   stormstrike: {
     meta: { status: 'bestätigt', quelle: 'Tooltip: 106 Mana (= 8 % Grund-Mana auf 52), 8 s CD, 100 % Waffenschaden, +20 % auf nächsten LB/CL/ES für 12 s' } as Meta,
@@ -147,29 +151,24 @@ export const SPELLS = {
     manaPctOfBase: 0.08,
   },
   searingTotem: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export (R1-R5); Intervall 2,5 s Classic' } as Meta,
-    interval: 2.5,
-    coeff: 0.08,
-    ranks: [
-      { level: 10, min: 10, max: 13, mana: 25, duration: 30 },
-      { level: 20, min: 14, max: 19, mana: 45, duration: 35 },
-      { level: 30, min: 20, max: 27, mana: 75, duration: 40 },
-      { level: 40, min: 27, max: 36, mana: 110, duration: 45 },
-      { level: 50, min: 34, max: 47, mana: 145, duration: 50 },
-      { level: 60, min: 40, max: 54, mana: 170, duration: 55 },
-    ],
+    meta: { ...DB_META, quelle: `${DB_META.quelle}; Angriff 2,2 s Zauber + 0,225 s Pause = alle 2,425 s, erster Treffer nach 2,2 s (wowsims/forever EV-0010, EV-0011)` } as Meta,
+    interval: 2.425,
+    firstAttack: 2.2,
+    coeff: 0.017,
+    ranks: ranksOf('searingTotem'),
+    attack: SPELL_DB.searingTotemTriggered,
   },
   fireNova: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60 (2026-12-20), zurückgerechnet: Grundwert = Tooltip / (1,15 Call of Flame · 1,2 Trial by Fire) − 0,214 · 120 Zauberschaden; 10 s CD (Trial by Fire −2 s je Punkt); Lernlevel R5 geschätzt' } as Meta,
+    meta: { ...DB_META, quelle: `${DB_META.quelle}; Forever-Fire-Nova (Zauber 408341-408345), 10 s CD` } as Meta,
     cooldown: 10,
-    coeff: 0.214,
-    ranks: [
-      { level: 12, min: 23, max: 30, mana: 65 },
-      { level: 22, min: 45, max: 54, mana: 120 },
-      { level: 32, min: 118, max: 134, mana: 210 },
-      { level: 42, min: 165, max: 187, mana: 290 },
-      { level: 52, min: 224, max: 250, mana: 375 },
-    ],
+    coeff: 0.143,
+    ranks: ranksOf('fireNova'),
+    blast: SPELL_DB.fireNovaTriggered,
+  },
+  lightningMastery: {
+    meta: { status: 'forever-quelle', quelle: 'Spieldaten 16166: 15 s lang LB/CL ohne Zauberzeit (-5 s), Chain Lightning ohne Abklingzeit; 2 min CD (Hotfix 2026-12-05, schon in den Spieldaten). Kampflog wowsims/forever EV-0137: kein Zauber verbraucht den Buff' } as Meta,
+    cooldown: 120,
+    duration: 15,
   },
   rageOfTheFarseer: {
     meta: { status: 'forever-quelle', quelle: 'Blizzard Class Deep Dive' } as Meta,
@@ -253,7 +252,7 @@ export const TALENTS: Record<string, TalentDef> = {
   mentalQuickness: { name: 'Mental Quickness', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 2/2 = 30 % der Int als Zauberschaden' } },
   improvedLightningShield: { name: 'Improved Lightning Shield', tree: 'enhancement', maxRank: 3, meta: { status: 'classic', quelle: '+5 % pro Punkt' } },
   elementalWeapons: { name: 'Elemental Weapons', tree: 'enhancement', maxRank: 3, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 3/3 = Rockbiter +20 %, Windfury +40 %, Flametongue +15 %' } },
-  shamanisticFocus: { name: 'Shamanistic Focus', tree: 'enhancement', maxRank: 1, requiresTreePoints: 11, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: Shocks und Lightning Shield 45 % billiger' } },
+  shamanisticFocus: { name: 'Shamanistic Focus', tree: 'enhancement', maxRank: 1, requiresTreePoints: 10, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: Shocks und Lightning Shield 45 % billiger' } },
   flurry: { name: 'Flurry', tree: 'enhancement', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 5/5 = +30 % Tempo für 3 Schläge' } },
   stormstrike: { name: 'Stormstrike', tree: 'enhancement', maxRank: 1, requiresTreePoints: 16, meta: { status: 'bestätigt' } },
   improvedStormstrike: { name: 'Improved Stormstrike', tree: 'enhancement', maxRank: 2, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 2/2 = nach SS 15 s lang 50 % Regeneration beim Zaubern; CD-Reset bei eigenem Dodge/Parry (nicht simuliert)' } },
@@ -267,9 +266,18 @@ export const TALENTS: Record<string, TalentDef> = {
   convection: { name: 'Convection', tree: 'elemental', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 5/5 = Shocks, LB, CL 10 % billiger' } },
   reverberation: { name: 'Reverberation', tree: 'elemental', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 2/5 = Shock-CD -0,4 s (Tooltip 5,6 s)' } },
   elementalFocus: { name: 'Elemental Focus', tree: 'elemental', maxRank: 1, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 10 % Clearcasting nach Schadenszauber, nächster Schadenszauber kostenlos' } },
-  concussion: { name: 'Concussion', tree: 'elemental', maxRank: 5, meta: { status: 'classic', quelle: '+1 % Schaden von Shocks und LB pro Punkt' } },
-  callOfFlame: { name: 'Call of Flame', tree: 'elemental', maxRank: 3, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60: 3/3 = +15 % Feuertotems, Flame Shock und Fire Nova, Flame Shock +9 s. Searing-Tooltips zeigen allerdings genau ×1,2 gegenüber den Grundwerten (offen)' } },
-  trialByFire: { name: 'Trial by Fire', tree: 'elemental', maxRank: 2, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 60: 2/2 = Fire Nova +20 % Schaden und −4 s Abklingzeit, Magma Totem +20 s' } },
+  concussion: { name: 'Concussion', tree: 'elemental', maxRank: 5, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16035: +1 % je Punkt auf Lightning Bolt, Chain Lightning und Earth Shock (in Forever NICHT Flame Shock)' } },
+  callOfFlame: { name: 'Call of Flame', tree: 'elemental', maxRank: 3, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16038: je Punkt +5 % Flame Shock (Treffer und DoT), +3 s Flame-Shock-Dauer, +5 % Searing-Totem- und Fire-Nova-Treffer' } },
+  elementalAlacrity: { name: 'Elemental Alacrity', tree: 'elemental', maxRank: 3, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16578: Zauberzeit LB/CL -0,17/-0,33/-0,5 s' } },
+  elementalWarding: { name: 'Elemental Warding', tree: 'elemental', maxRank: 3, meta: { status: 'forever-quelle', quelle: 'Schadensminderung, kein DPS' } },
+  trialByFire: { name: 'Trial by Fire', tree: 'elemental', maxRank: 2, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16086: Fire Nova +10/20 % Schaden und -2/-4 s CD, Magma Totem +10/20 s' } },
+  eyeOfTheStorm: { name: 'Eye of the Storm', tree: 'elemental', maxRank: 3, meta: { status: 'forever-quelle', quelle: 'Schutz vor Zauberverzögerung, kein DPS gegen Bosse' } },
+  earthbound: { name: 'Earthbound', tree: 'elemental', maxRank: 1, meta: { status: 'forever-quelle', quelle: 'Earthbind wurzelt, kein DPS' } },
+  elementalReach: { name: 'Elemental Reach', tree: 'elemental', maxRank: 2, meta: { status: 'forever-quelle', quelle: 'Reichweite, kein DPS' } },
+  callOfThunder: { name: 'Call of Thunder', tree: 'elemental', maxRank: 1, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16120: +5 % Krit für LB/CL; Hotfix 2026-12-05: LB/CL kosten 50 % weniger Mana (schon in den Spieldaten)' } },
+  lightningOverload: { name: 'Lightning Overload', tree: 'elemental', maxRank: 3, meta: { status: 'bestätigt', quelle: 'Spieldaten 408438: 10/20/30 % je gelandetem LB, CL je Ziel ein Drittel davon; Kampflogs wowsims/forever EV-0137 (30,5 % bei 3/3). Überladung = halber Schaden, halber Koeffizient, kostet nichts' } },
+  elementalFury: { name: 'Elemental Fury', tree: 'elemental', maxRank: 5, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16089: Krit-Bonus von Zaubern und Feuertotems +20 % je Punkt (5/5: Krit x2,0 statt x1,5)' } },
+  lightningMastery: { name: 'Lightning Mastery', tree: 'elemental', maxRank: 1, requiresTreePoints: 31, meta: { status: 'forever-quelle', quelle: 'Spieldaten 16166 (siehe SPELLS.lightningMastery)' } },
   tidalFocus: { name: 'Tidal Focus', tree: 'restoration', maxRank: 5, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 5/5 = +5 % Trefferchance (Zauber und Angriffe)' } },
   mindfulness: { name: 'Mindfulness', tree: 'restoration', maxRank: 3, meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52: 3/3 = 50 % Mana-Regeneration beim Zaubern' } },
 };
@@ -292,10 +300,17 @@ export const TALENT_EFFECTS = {
   elementalDevastationDuration: 10,
   concussionPerRank: 0.01,
   callOfFlamePerRank: 0.05,
-  /** Call of Flame verlängert Flame Shock um 3 s je Punkt (Tooltip 3/3: 21 s) */
-  callOfFlameFlameShockSec: 3,
-  trialByFireNovaPerRank: 0.1,
-  trialByFireNovaCdPerRank: 2,
+  /** Call of Flame: +3 s Flame-Shock-Dauer je Punkt (Spieldaten 16038, Effekt 3) */
+  callOfFlameFsDurationPerRank: 3,
+  /** Elemental Alacrity: Zauberzeit LB/CL in s (Spieldaten 16578) */
+  elementalAlacrity: [0, 0.17, 0.33, 0.5],
+  trialByFirePerRank: 0.10,
+  trialByFireCdPerRank: 2,
+  callOfThunderCrit: 5,
+  callOfThunderCostReduction: 0.5,
+  lightningOverloadPerRank: 0.10,
+  /** Elemental Fury: Krit-Bonus +20 % je Punkt (Bonus 50 % -> bis 100 %) */
+  elementalFuryPerRank: 0.20,
   tidalFocusHitPerRank: 1,
   mindfulnessPerRank: 0.5 / 3,
   improvedStormstrikeRegen: 0.5,

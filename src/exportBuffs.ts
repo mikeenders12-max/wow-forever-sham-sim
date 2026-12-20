@@ -89,14 +89,15 @@ export interface DetectedBuffs {
   wellFed: boolean;
   /** Kurzzeitige Kampf-Effekte, die gerade liefen */
   combat: string[];
-  /** Auren, die die Sim nicht kennt */
+  /** Auren, die die Sim nicht kennt (mit Tooltip-Text ab Addon 0.6.1) */
   unknown: string[];
+  unknownTips: Record<string, string>;
 }
 
-export type AuraEntry = string | { name?: string; spellID?: number; stacks?: number };
+export type AuraEntry = string | { name?: string; spellID?: number; stacks?: number; tip?: string[] };
 
 export function detectBuffs(auras: AuraEntry[] | undefined, weaponTooltip: string[] | undefined, enchantId?: number): DetectedBuffs {
-  const out: DetectedBuffs = { buffs: [], consumables: [], wellFed: false, combat: [], unknown: [] };
+  const out: DetectedBuffs = { buffs: [], consumables: [], wellFed: false, combat: [], unknown: [], unknownTips: {} };
   for (const a of auras ?? []) {
     const name = (typeof a === 'string' ? a : a.name ?? '').trim();
     if (!name) continue;
@@ -107,6 +108,8 @@ export function detectBuffs(auras: AuraEntry[] | undefined, weaponTooltip: strin
     if (COMBAT_AURAS.has(k)) { out.combat.push(name); continue; }
     if (NEUTRAL_AURAS.has(k)) continue;
     out.unknown.push(name);
+    const tip = typeof a === 'string' ? undefined : a.tip?.slice(1).join(' ').trim();
+    if (tip) out.unknownTips[name] = tip;
   }
   // Imbue, Wetzstein, Öl aus dem Waffen-Tooltip (Zeilen wie „Rockbiter 3 (60 min)“ oder „Sharpened (+8 Damage)“)
   for (const raw of weaponTooltip ?? []) {
@@ -130,6 +133,7 @@ export interface ExportTotals {
   regen?: number;
   /** Angriffstempo der Haupthand in s */
   attackSpeed?: number;
+  spellCrit?: number;
 }
 
 export interface TotalCheck { name: string; game: number; sim: number; ok: boolean }
@@ -151,6 +155,7 @@ export function checkTotals(profile: Profile, det: DetectedBuffs, game: ExportTo
   };
   add('Angriffskraft', game.ap, s.ap, 2);
   add('Nahkampf-Krit', game.meleeCrit, s.meleeCrit, 0.1);
+  add('Zauberkrit', game.spellCrit, s.spellCrit, 0.1);
   add('Mana', game.mana, s.maxMana, 2);
   add('Mana/s ohne Zaubern', game.regen, s.spiritRegen + s.mp5 / 5, 0.05);
   add('Angriffstempo', game.attackSpeed, p.weapon.speed / s.meleeHaste, 0.005);
