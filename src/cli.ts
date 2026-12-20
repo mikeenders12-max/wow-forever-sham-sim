@@ -12,6 +12,8 @@ import { optimizeRotation } from './optimize.ts';
 import { simulate } from './sim.ts';
 import type { Profile } from './types.ts';
 import { statWeights } from './weights.ts';
+import { survivalState, weightProfiles } from './survival.ts';
+import { weightsAddonProfiles } from './weightExport.ts';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
@@ -131,6 +133,20 @@ if (flag('weights')) {
       const label = ({ crit: 'crit 1 %', hit: 'hit 1 %', spellHit: 'spellHit 1 %', expertise: 'expertise 1 %' } as Record<string, string>)[r.stat] ?? r.stat;
       console.log(`  ${label.padEnd(16)} ${fmt(r.dpsPerPoint, 3).padStart(8)} DPS  ±${fmt(r.stdErr * 1.96, 3)}   = ${fmt(r.perAp, 2)} AP`);
     }
+  }
+  // Ausdauer und Rüstung je Gewichte-Profil (hergeleitet, nicht simuliert)
+  const cs = simulate(profile, enc, 1).stats;
+  const profiles = weightProfiles(profile, enc, cs, w);
+  out.weightProfiles = profiles;
+  if (!flag('json')) {
+    const st = survivalState(profile, cs);
+    console.log(`\nAusdauer und Rüstung je Profil (HP ${Math.round(st.health)}, Rüstung ${Math.round(st.armor)}, Kampfanteil ${fmt(100 * w.fightShare, 0)} %):`);
+    for (const p of profiles) {
+      const g = (k: string) => fmt(p.weights.find((r) => r.stat === k)?.perAp ?? 0, 2);
+      console.log(`  ${p.name.padEnd(12)} Ausdauer = ${g('sta')} AP   Rüstung = ${g('armor')} AP`);
+    }
+    console.log('\nFür das Addon (/enhsim import):');
+    console.log(weightsAddonProfiles(profiles, { baseDps: w.baseDps, level: profile.level, scenario: kind, ppm: profile.weaponProcPpm }));
   }
 }
 

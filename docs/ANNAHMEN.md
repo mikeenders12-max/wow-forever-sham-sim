@@ -181,6 +181,11 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Rüstungsformel | Rüstung / (Rüstung + 400 + 85·Level) | ✅ | Kampflog 2026-12-20: Level 60 gegen 6 Rüstungswerte, Konstante 5500 exakt |
 | **Rüstung der Mobs** | ab 56 gemessen: 3348 + 54,8 je Level (56/57/58/59/61 = 3348/3402/3457/3512/3622; Geraden-Wert auf 63 = 3732 ≈ Raidboss 3731). Unter 56 alte Kurve, an 56 angeschlossen. Elite ×1,1 | ✅ ab 56 / 🔴 darunter | Kampflog 2026-12-20. Caster-Mobs ~51 %, Totemic-Mobs ~81 % der Rüstung (noch nicht wählbar) |
 | **Lebenspunkte der Mobs** | ab 56: 4694 + 200 je Level (gemessen 56 = 4694, 57 = 4886), darunter alte Kurve ×1,43 (Elite ×3, Boss ×15) | ✅ ab 56 / 🔴 darunter | Kampflog 2026-12-20. Forever-Mobs haben ~43 % mehr Leben als die alte Classic-Schätzung |
+| HP je Ausdauer | 10 | 🟡 | Classic-Regel. Probe: ein Ausdauer-Item an- und ausziehen, HP vergleichen |
+| Warchief's Blessing | +300 HP | ✅ | Export 52: 2300 → 2600 HP bei gleicher Ausdauer |
+| **Mob-Schaden (für Rüstungs-Gewicht)** | 0,9 · Mob-Level DPS ungemindert (Level 55 ≈ 50) | 🔴 | Per Kampflog messbar (Schaden je Mob) |
+| Essen | 72 HP/s auf 55–60 (2148 HP / 30 s), darunter Classic-Stufen | 🟡 | |
+| Anteil physischer Gegner im PvP | 55 % | 🔴 | Annahme, Gegner unbekannt. Resilienz bewusst nicht berücksichtigt |
 
 ### Zauber
 

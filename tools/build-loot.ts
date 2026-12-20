@@ -130,7 +130,7 @@ const FLAG_SOURCE: LootItemSource[] = ['forever', 'forever-neu', 'classic', 'for
 
 /** Zeilen, die parseItemTooltip ebenfalls liest, damit sie nicht als „extra“ auftauchen */
 const RATED = [
-  /^[+-]\d+ (Strength|Agility|Stamina|Intellect|Spirit)$/,
+  /^[+-]\d+ (Strength|Agility|Stamina|Intellect|Spirit|Armor)$/,
   /^Equip: \+\d+ Attack Power\.?$/, /critical strike (with spells )?by/, /chance to hit (with spells )?by/,
   /(magical|Nature|Fire) spells and effects by up to \d+\.?$/, /mana per 5 sec/i, /Dodged or Parried/,
   /healing done by up to \d+ and damage done by up to/, /spell damage and healing by up to/,
