@@ -14,6 +14,12 @@ export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
   return w.type === 'dagger' ? C.normalizedSpeed.dagger : C.normalizedSpeed.oneHand;
 }
 
+/**
+ * Ausweichen/Parieren des Spielers ohne Export. Kampflog 2026-12-20 (Level 60 gegen 56/57): 4,7 % / 6,3 %
+ * der Mob-Schläge (320 Schläge); Export Level 55 zeigte 7,1 % / 4,7 % im Charakterbogen.
+ */
+export const DEFAULT_AVOIDANCE = { dodge: 5, parry: 5 };
+
 /** Maelstrom Weapon: Procs pro Minute je nach Rang (Rang 1: 6 laut Tooltip, 5/5: 10 laut Kampflogs) */
 export function maelstromPpm(rank: number): number {
   return rank <= 0 ? 0 : TE.maelstromPpmRank1 + (rank - 1) * TE.maelstromPpmPerExtraRank;
@@ -652,7 +658,14 @@ class Fight {
       if (!this.alive()) break;
       if (this.enc.targetAttacksYou && this.t >= this.mobNextSwing) {
         this.mobNextSwing = this.t + this.enc.targetSwingSpeed;
-        if (this.lsCharges > 0 && this.t >= this.lsReadyAt && this.rng.chance(this.enc.targetHitChance)) {
+        // Ergebnis des Mob-Schlags: Ausweichen/Parieren (Charakterbogen), sonst Verfehlen bis zur Trefferchance
+        const miss = 1 - this.enc.targetHitChance;
+        const avoid = Math.min(miss, ((this.p.avoidance?.dodge ?? DEFAULT_AVOIDANCE.dodge) + (this.p.avoidance?.parry ?? DEFAULT_AVOIDANCE.parry)) / 100);
+        const r = this.rng.next();
+        if (r < avoid) {
+          // Improved Stormstrike: Ausweichen oder Parieren setzt die Stormstrike-Abklingzeit zurück (Kampflog 2026-12-20)
+          if (this.tal('improvedStormstrike') > 0 && this.rng.chance(this.tal('improvedStormstrike') / 2)) this.cd.stormstrike = this.t;
+        } else if (r >= miss && this.lsCharges > 0 && this.t >= this.lsReadyAt) {
           this.lsCharges--;
           this.lsReadyAt = this.t + SPELLS.lightningShield.internalCooldown;
           const r = rankAt(SPELLS.lightningShield.ranks, this.p.level, this.p.knownRanks?.lightningShield)!;

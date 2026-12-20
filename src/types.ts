@@ -115,6 +115,8 @@ export interface Profile {
   pullWithLightningBolt?: boolean;
   /** Proc-Buffs von Waffe, Schmuck und Rüstung (Tempo/AP/Werte auf Zeit), werden im Kampf gewürfelt */
   procBuffs?: ProcBuff[];
+  /** Ausweichen/Parieren in % laut Charakterbogen (Export). Wichtig für Improved Stormstrike (Reset bei Ausweichen/Parieren). */
+  avoidance?: { dodge: number; parry: number };
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';

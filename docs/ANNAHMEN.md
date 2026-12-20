@@ -102,9 +102,9 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Krit-Unterdrückung | 0,2 % je Skillpunkt, gegen +3 zusätzlich 1,8 % Aura-Krit | 📊 | EV-0090 |
 | Fähigkeiten (Stormstrike, Windfury) | eigener Krit-Wurf, keine Streifschläge | 🟡 | Windfury ohne Streifschläge ist 🔴, siehe Windfury |
 | Expertise | 0,25 % weniger Dodge/Parry je Punkt | 🔴 | TBC-Logik. Du hast 0 Expertise, wirkt erst mit Expertise-Items |
-| Rüstungsformel | Rüstung / (Rüstung + 400 + 85·Level) | 🟡 | nach Fix 6 |
-| **Rüstung der Mobs** | 30·L + 0,4·L² (Elite ×1,1), Raidboss 3731 | 🔴 | **Größte Unbekannte für Nahkampfschaden.** Per Kampflog messbar |
-| **Lebenspunkte der Mobs** | 42 + 13·L + 0,8·L² (Elite ×3, Boss ×15) | 🔴 | Bestimmt die Kampfdauer beim Questen |
+| Rüstungsformel | Rüstung / (Rüstung + 400 + 85·Level) | ✅ | Kampflog 2026-12-20: Level 60 gegen 6 Rüstungswerte, Konstante 5500 exakt |
+| **Rüstung der Mobs** | ab 56 gemessen: 3348 + 54,8 je Level (56/57/58/59/61 = 3348/3402/3457/3512/3622; Geraden-Wert auf 63 = 3732 ≈ Raidboss 3731). Unter 56 alte Kurve, an 56 angeschlossen. Elite ×1,1 | ✅ ab 56 / 🔴 darunter | Kampflog 2026-12-20. Caster-Mobs ~51 %, Totemic-Mobs ~81 % der Rüstung (noch nicht wählbar) |
+| **Lebenspunkte der Mobs** | ab 56: 4694 + 200 je Level (gemessen 56 = 4694, 57 = 4886), darunter alte Kurve ×1,43 (Elite ×3, Boss ×15) | ✅ ab 56 / 🔴 darunter | Kampflog 2026-12-20. Forever-Mobs haben ~43 % mehr Leben als die alte Classic-Schätzung |
 
 ### Zauber
 
@@ -120,7 +120,7 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Koeffizient Lightning Shield / Searing / Fire Nova / Flametongue | 0,267 / 0,08 / 0,214 / 0,10 | 🔴 | |
 | Searing Totem | Schlag alle 2,5 s, erster nach 0,5 s, **kann nicht kritten** | 🔴 | per Log prüfbar |
 | Flametongue | **kann nicht kritten**, Spanne gilt für Tempo 1,5 bis 4,0 | 🔴 | |
-| Lightning Shield | 3 Ladungen, höchstens eine Kugel alle 3 s, kein Krit | 🔴 | Tooltip sagt „alle paar Sekunden“ |
+| Lightning Shield | 3 Ladungen, höchstens eine Kugel alle 3,3 s, kein Krit | ✅ | Kampflog 2026-12-20: Treffer 3,16 s nach einer Kugel löste nicht aus, nach 3,47 s schon |
 | Shock-Abklingzeit | 6 s − 0,2 s je Reverberation | ✅ | |
 | GCD | 1,5 s, Totems 1,0 s | 📜 | Class Deep Dive |
 | Zauber unterbrechen den Nahkampf | Schlag kommt direkt nach Zauberende | 🔴 | |
@@ -133,7 +133,7 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Stormstrike | 100 % Waffenschaden, 8 s CD, 8 % Grund-Mana | ✅ 📜 | Hotfix 10./12. Nov. |
 | Stormstrike normalisiert | Tempo 3,3 (2H) | 📊 | |
 | Stormstrike-Buff | +20 % auf nächsten LB/CL/ES, 12 s | ✅ | Verbraucht auch bei Verfehlen 🔴 |
-| Improved Stormstrike 2/2 | immer Regen-Buff; CD-Reset bei Dodge/Parry **nicht simuliert** | ✅ / 🔴 | Leicht zu deinen Ungunsten |
+| Improved Stormstrike 2/2 | immer Regen-Buff; CD-Reset, wenn **du** einem Mob-Schlag ausweichst oder ihn parierst | ✅ | Kampflog 2026-12-20: 30 von 135 Stormstrikes kamen vor Ablauf der 8 s, immer nach deinem Ausweichen/Parieren. Ausweichen/Parieren aus dem Export (Charakterbogen), sonst je 5 % |
 | Flurry 5/5 | +30 % Tempo, 3 Ladungen; Schläge und Windfury-Weapon-Treffer verbrauchen (max. 1 je 0,5 s), auch bei Verfehlen | ✅ 📊 | EV-0010 |
 | Maelstrom Weapon | 6 + 1 je Rang Procs/min (Rang 1: 6), −20 % Zauberzeit/Mana je Stapel, 5 Stapel, 30 s | ✅ 📜 📊 | EV-0009 für 5/5 |
 | Maelstrom aus Windfury-Totem-Treffern | nein | 📊 | |
@@ -164,7 +164,7 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 
 | Mechanik | Wert | Stufe | Bemerkung |
 |---|---|---|---|
-| Proc-Raten bekannter Items | z. B. Gatorbite Axe 1,2/min | 📊 | 204 Items aus wowsims/forever |
+| Proc-Raten bekannter Items | 204 Items aus wowsims/forever; eigene Kampflog-Messungen haben Vorrang | 📊 | Gatorbite Axe: wowsims 1,2/min, dein Kampflog 2026-12-20 **2,07/min** (58 Procs auf 525 Treffer) |
 | Proc-Rate unbekannter Items | 1,0 pro Minute (einstellbar) | 🔴 | Classic-Faustregel |
 | Procs lösen aus durch | jeden Nahkampftreffer (Schlag, Stormstrike, Windfury) | 🟡 | |
 | Magie-Procs | können verfehlen, **kritten nie** | 🔴 | |
@@ -194,7 +194,7 @@ lohnt ein Blick in den Buff-Tooltip, wenn du sie bekommst.
 |---|---|
 | 10 Mobs am Stück, 4 s Laufweg, am Ende auf volles Mana trinken | 🔴 |
 | Trinkrate nach Level (Classic-Getränke) | 🔴 |
-| Mob schlägt alle 2,0 s und trifft zu 85 % (nur für Lightning Shield wichtig) | 🔴 |
+| Mob schlägt alle 2,0 s und trifft zu 85 % (Lightning Shield, Stormstrike-Reset) | ✅ Kampflog 2026-12-20: 2,0 s, 82,5 % |
 | DPS = Schaden ohne Overkill / Zeit bis zum Kill | ✅ Logik |
 
 ---

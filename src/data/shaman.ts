@@ -124,11 +124,11 @@ export const SPELLS = {
     ],
   },
   lightningShield: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52 (R1-R6); „nur eine Kugel alle paar Sekunden“ = 3 s angenommen' } as Meta,
+    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52 (R1-R6); interne Abklingzeit aus Kampflog 2026-12-20: Treffer nach 3,16 s löste nicht aus, nach 3,47 s schon → 3,3 s' } as Meta,
     coeff: 0.267,
     charges: 3,
     duration: 600,
-    internalCooldown: 3,
+    internalCooldown: 3.3,
     ranks: [
       { level: 8, dmg: 33, mana: 45 },
       { level: 16, dmg: 44, mana: 80 },

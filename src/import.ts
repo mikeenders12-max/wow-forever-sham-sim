@@ -25,6 +25,8 @@ interface ExportData {
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
   auras?: AuraEntry[];
   meleeCrit?: number;
+  dodge?: number;
+  parry?: number;
   mana?: number;
   manaRegen?: { base?: number; casting?: number };
   attackSpeed?: { main?: number };
@@ -253,6 +255,7 @@ export function importExport(json: string): ImportResult {
       buffs: [],
       consumables: [],
       pullWithLightningBolt: true,
+      ...(typeof d.dodge === 'number' && typeof d.parry === 'number' ? { avoidance: { dodge: d.dodge, parry: d.parry } } : {}),
   };
   if (Object.keys(equipped).length) {
     const items = Object.values(equipped);
