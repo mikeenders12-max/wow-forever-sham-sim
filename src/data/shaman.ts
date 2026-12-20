@@ -124,8 +124,8 @@ export const SPELLS = {
     ],
   },
   lightningShield: {
-    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52 (R1-R6); interne Abklingzeit aus Kampflog 2026-12-20: Treffer nach 3,16 s löste nicht aus, nach 3,47 s schon → 3,3 s' } as Meta,
-    coeff: 0.267,
+    meta: { status: 'bestätigt', quelle: 'Tooltip-Export Level 52 (R1-R6); interne Abklingzeit aus Kampflog 2026-12-20: Treffer nach 3,16 s löste nicht aus, nach 3,47 s schon → 3,3 s; Koeffizient 0,1 aus Tooltip Level 60 (R7 210 bei 120 Zauberschaden, Grundwert 198), Kampflog 212-221' } as Meta,
+    coeff: 0.1,
     charges: 3,
     duration: 600,
     internalCooldown: 3.3,

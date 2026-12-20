@@ -117,7 +117,7 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Koeffizient Earth Shock | 0,386 | 🟡 | |
 | Koeffizient Flame Shock | 0,214 direkt, 0,10 DoT | 🔴 | |
 | Koeffizient Lightning Bolt | Zauberzeit / 3,5 (0,714) | 🟡 | |
-| Koeffizient Lightning Shield / Searing / Fire Nova / Flametongue | 0,267 / 0,08 / 0,214 / 0,10 | 🔴 | |
+| Koeffizient Lightning Shield / Searing / Fire Nova / Flametongue | 0,1 / 0,08 / 0,214 / 0,10 | ✅ / 🔴 | Lightning Shield aus Tooltip Level 60 (R7 210 bei 120 Zauberschaden) und Kampflog, Rest geschätzt |
 | Searing Totem | Schlag alle 2,5 s, erster nach 0,5 s, **kann nicht kritten** | 🔴 | per Log prüfbar |
 | Flametongue | **kann nicht kritten**, Spanne gilt für Tempo 1,5 bis 4,0 | 🔴 | |
 | Lightning Shield | 3 Ladungen, höchstens eine Kugel alle 3,3 s, kein Krit | ✅ | Kampflog 2026-12-20: Treffer 3,16 s nach einer Kugel löste nicht aus, nach 3,47 s schon |

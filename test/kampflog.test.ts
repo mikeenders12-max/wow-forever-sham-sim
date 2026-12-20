@@ -36,3 +36,11 @@ test('Improved Stormstrike: Ausweichen/Parieren setzt Stormstrike zurück', () =
   const ss = (r: typeof none) => r.bySource['Stormstrike'].count;
   assert.ok(ss(lots) > ss(none) * 1.1, `SS ${ss(none)} -> ${ss(lots)}`);
 });
+
+test('Export Level 60: Ausweichen/Parieren übernommen, Lightning Shield wie im Tooltip (210)', () => {
+  const p = importExport(readFileSync(new URL('./fixtures/export-troll-60-2026-12-20.json', import.meta.url), 'utf8')).profile;
+  assert.deepEqual(p.avoidance, { dodge: 5.1468, parry: 4.84 });
+  assert.equal(p.level, 60);
+  const ls = SPELLS.lightningShield;
+  assert.equal(Math.round(ls.ranks[6].dmg + ls.coeff * 120), 210);
+});

@@ -60,7 +60,9 @@ const mine = rows.filter((r) => r.f[1] === P);
 const pct = (a: number, b: number) => (b ? ((100 * a) / b).toFixed(1) + ' %' : '-');
 console.log(`Spieler: ${player} (${P}), ${rows.length} Zeilen, ${((rows.at(-1)!.t - rows[0].t) / 60).toFixed(1)} min`);
 
-// Erweiterte Felder: 19 Stück ab Index 9 (Schlag) bzw. 12 (Zauber); danach Schadenswerte
+// Erweiterte Felder: 19 Stück ab Index 9 (Schlag) bzw. 12 (Zauber); danach Schadenswerte.
+// Achtung: das AP-Feld des Spielers zeigt in Forever etwa das Doppelte der Charakterbogen-AP (Log 1330-1348 bei 675 AP),
+// das Zauberschaden-Feld nicht den Natur-Zauberschaden des Charakterbogens. Für Schaden nur Charakterbogen/Export nehmen.
 const ADV = 19;
 const advAt = (f: string[]) => (f[0].startsWith('SWING') ? 9 : 12);
 
