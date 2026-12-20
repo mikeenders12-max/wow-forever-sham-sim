@@ -111,6 +111,8 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Mechanik | Wert | Stufe | Bemerkung |
 |---|---|---|---|
 | **Lightning Bolt / Earth Shock Ränge** | aus Tooltips Level 60 zurückgerechnet (ohne Concussion und Zauberschaden); LB R10 342–381, ES R7 517–545 | ✅ | Export 2026-12-20. Vorher enthielt die Tabelle den Zauberschaden von Level 52 (doppelt gezählt), LB R10 war Classic 428–477 |
+| **Flame Shock / Fire Nova Ränge** | aus Tooltips Level 60 zurückgerechnet (Call of Flame 15 %, Trial by Fire 20 %, Zauberschaden 120) | ✅ | Flame Shock bekam vorher fälschlich Concussion statt Call of Flame; Call of Flame verlängert den DoT um 3 s je Punkt; Trial by Fire −2 s Abklingzeit und +10 % je Punkt |
+| Searing Totem | Grundwerte Classic; Tooltips zeigen genau ×1,2 (Call of Flame sagt 15 %) | 🔴 | Ein Kampflog mit Searing Totem klärt das |
 | Maelstrom-Schadensbonus | multiplikativ zu Concussion (3 Stapel: Tooltip genau ×1,45) | ✅ | Export 2026-12-20 mit/ohne Stapel |
 | Ränge ES, FS, LB, LS, Searing, Fire Nova | Schaden und Mana aus deinen Tooltips | ✅ | Höchste Ränge (ES R7, FS R5, LB R10, LS R7, Searing R6) 🟡 |
 | Zauber-Trefferchance | 96 % gleiches Level, 83 % gegen +3, max. 99 % | 🟡 | |

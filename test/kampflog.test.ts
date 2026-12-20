@@ -55,3 +55,30 @@ test('Lightning Bolt und Earth Shock ergeben die Tooltips von Level 60 (120 Zaub
   const es = SPELLS.earthShock.ranks[6];
   assert.deepEqual(tip(es.min, es.max, SPELLS.earthShock.coeff, 1.05), [591, 621]);
 });
+
+test('Flame Shock und Fire Nova ergeben die Tooltips von Level 60 (Call of Flame 3/3, Trial by Fire 2/2)', () => {
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1, `${a} statt ${b}`);
+  const fs = SPELLS.flameShock;
+  const r5 = fs.ranks[4];
+  near((r5.min + fs.coeff * 120) * 1.15, 321);
+  near((r5.dot + fs.dotCoeff * 120) * (21 / 12) * 1.15, 611);
+  const fn = SPELLS.fireNova;
+  const n5 = fn.ranks[4];
+  near((n5.min + fn.coeff * 120) * 1.15 * 1.2, 344);
+  near((n5.max + fn.coeff * 120) * 1.15 * 1.2, 381);
+});
+
+test('Call of Flame verlängert Flame Shock, Trial by Fire verkürzt Fire Nova', () => {
+  const p = mike();
+  const enc = { ...makeEncounter('boss', 52, 0), targetHealth: undefined, duration: 300 };
+  const rot = { rotation: ['flameShock'] };
+  const ticksPerCast = (cof: number) => {
+    const r = simulate({ ...p, ...rot, talents: { ...p.talents, callOfFlame: cof } }, enc, 50, 3);
+    return r.bySource['Flame Shock (DoT)'].count / (r.bySource['Flame Shock'].count + r.bySource['Flame Shock'].misses);
+  };
+  // 12 s = 4 Ticks, mit Call of Flame 3/3 21 s = 7 Ticks je Flame Shock
+  assert.ok(Math.abs(ticksPerCast(0) - 4) < 0.3 && Math.abs(ticksPerCast(3) - 7) < 0.4, `${ticksPerCast(0)} / ${ticksPerCast(3)}`);
+  // Trial by Fire 2/2: 6 s statt 10 s Abklingzeit
+  const novas = (tbf: number) => simulate({ ...p, rotation: ['searingTotem', 'fireNova'], talents: { ...p.talents, trialByFire: tbf } }, { ...enc, duration: 40 }, 30, 3).bySource['Fire Nova'].count;
+  assert.ok(novas(2) > novas(0) * 1.4, `${novas(0)} -> ${novas(2)}`);
+});

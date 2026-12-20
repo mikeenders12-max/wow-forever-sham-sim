@@ -512,11 +512,14 @@ class Fight {
         const r = rankAt(SPELLS.flameShock.ranks, lvl, KR.flameShock)!;
         if (!this.spend(this.red('flameShock', this.ccCost(this.shockCost(r.mana))))) return false;
         this.afterDamageSpell();
-        const mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        // Concussion wirkt nur auf LB/CL/ES; Call of Flame auf Flame Shock (Tooltip Level 60)
+        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
         if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
           const fs = SPELLS.flameShock;
           const interval = fs.dotDuration / fs.dotTicks;
-          this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spFire) / fs.dotTicks) * mult };
+          // gleiche Ticks, Call of Flame verlängert die Dauer (3/3: 21 s = 7 Ticks)
+          const duration = fs.dotDuration + TE.callOfFlameFlameShockSec * this.tal('callOfFlame');
+          this.dot = { until: t + duration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.s.spFire) / fs.dotTicks) * mult };
         }
         this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
@@ -572,9 +575,9 @@ class Fight {
         const r = rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova)!;
         if (!this.spend(this.red('fireNova', this.ccCost(r.mana)))) return false;
         this.afterDamageSpell();
-        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + TE.trialByFireNovaPerRank * this.tal('trialByFire'));
         this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult, 'fire');
-        this.cd[id] = t + SPELLS.fireNova.cooldown;
+        this.cd[id] = t + SPELLS.fireNova.cooldown - TE.trialByFireNovaCdPerRank * this.tal('trialByFire');
         this.gcdUntil = t + C.gcd;
         return true;
       }
