@@ -44,3 +44,14 @@ test('Export Level 60: Ausweichen/Parieren übernommen, Lightning Shield wie im 
   const ls = SPELLS.lightningShield;
   assert.equal(Math.round(ls.ranks[6].dmg + ls.coeff * 120), 210);
 });
+
+test('Lightning Bolt und Earth Shock ergeben die Tooltips von Level 60 (120 Zauberschaden, Concussion 5/5)', () => {
+  const tip = (min: number, max: number, coeff: number, mult: number) => [Math.round((min + coeff * 120) * mult), Math.round((max + coeff * 120) * mult)];
+  const lb = SPELLS.lightningBolt.ranks[9];
+  assert.deepEqual(tip(lb.min, lb.max, lb.cast / 3.5, 1.05), [449, 490]);
+  // drei Maelstrom-Stapel (Rang 5: +15 % je Stapel, multiplikativ): Tooltip 651-710
+  const mw3 = tip(lb.min, lb.max, lb.cast / 3.5, 1.05 * 1.45);
+  assert.ok(Math.abs(mw3[0] - 651) <= 1 && Math.abs(mw3[1] - 710) <= 1, String(mw3));
+  const es = SPELLS.earthShock.ranks[6];
+  assert.deepEqual(tip(es.min, es.max, SPELLS.earthShock.coeff, 1.05), [591, 621]);
+});
