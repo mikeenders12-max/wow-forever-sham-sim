@@ -28,6 +28,7 @@ export const TALENT_LAYOUT: Record<string, { row: number; col: number; icon: str
   elementalDevastation: { row: 2, col: 4, icon: 'spell_fire_elementaldevastation' },
   elementalFocus: { row: 3, col: 1, icon: 'spell_shadow_manaburn' },
   reverberation: { row: 3, col: 2, icon: 'spell_frost_frostward' },
+  trialByFire: { row: 4, col: 1, icon: 'spell_fire_fire' },
   // Wiederherstellung
   tidalFocus: { row: 1, col: 3, icon: 'spell_frost_manarecharge' },
   mindfulness: { row: 2, col: 2, icon: 'spell_nature_manaregentotem' },

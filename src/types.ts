@@ -159,6 +159,8 @@ export interface Profile {
   itemSets?: Record<string, number>;
   /** Modifikatoren aus Set-Boni (von withSetBonuses gesetzt) */
   setMods?: SetMods;
+  /** Ausweichen/Parieren in % laut Charakterbogen (Export). Wichtig für Improved Stormstrike (Reset bei Ausweichen/Parieren). */
+  avoidance?: { dodge: number; parry: number };
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';

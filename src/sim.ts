@@ -15,6 +15,12 @@ export function normalizedSpeed(w: Pick<Weapon, 'twoHand' | 'type'>): number {
   return w.type === 'dagger' ? C.normalizedSpeed.dagger : C.normalizedSpeed.oneHand;
 }
 
+/**
+ * Ausweichen/Parieren des Spielers ohne Export. Kampflog 2026-12-20 (Level 60 gegen 56/57): 4,7 % / 6,3 %
+ * der Mob-Schläge (320 Schläge); Export Level 55 zeigte 7,1 % / 4,7 % im Charakterbogen.
+ */
+export const DEFAULT_AVOIDANCE = { dodge: 5, parry: 5 };
+
 /** Maelstrom Weapon: Procs pro Minute je nach Rang (Rang 1: 6 laut Tooltip, 5/5: 10 laut Kampflogs) */
 export function maelstromPpm(rank: number): number {
   return rank <= 0 ? 0 : TE.maelstromPpmRank1 + (rank - 1) * TE.maelstromPpmPerExtraRank;
@@ -553,11 +559,14 @@ class Fight {
         const r = rankAt(SPELLS.flameShock.ranks, lvl, KR.flameShock)!;
         if (!this.spend(this.red('flameShock', this.ccCost(this.shockCost(r.mana))), 'shock')) return false;
         this.afterDamageSpell();
-        const mult = 1 + TE.concussionPerRank * this.tal('concussion');
+        // Concussion wirkt nur auf LB/CL/ES; Call of Flame auf Flame Shock (Tooltip Level 60)
+        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
         if (this.spellDamage('Flame Shock', r.min, r.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
           const fs = SPELLS.flameShock;
           const interval = fs.dotDuration / fs.dotTicks;
-          this.dot = { until: t + fs.dotDuration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.spellPower('fire')) / fs.dotTicks) * mult };
+          // gleiche Ticks, Call of Flame verlängert die Dauer (3/3: 21 s = 7 Ticks)
+          const duration = fs.dotDuration + TE.callOfFlameFlameShockSec * this.tal('callOfFlame');
+          this.dot = { until: t + duration, nextTick: t + interval, tick: ((r.dot + fs.dotCoeff * this.spellPower('fire')) / fs.dotTicks) * mult };
         }
         this.cd.shock = t + this.shockCd();
         this.gcdUntil = t + C.gcd;
@@ -613,9 +622,9 @@ class Fight {
         const r = rankAt(SPELLS.fireNova.ranks, lvl, KR.fireNova)!;
         if (!this.spend(this.red('fireNova', this.ccCost(r.mana)), 'other')) return false;
         this.afterDamageSpell();
-        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + TE.trialByFireNovaPerRank * this.tal('trialByFire'));
         this.spellDamage('Fire Nova', r.min, r.max, SPELLS.fireNova.coeff, true, mult, 'fire');
-        this.cd[id] = t + SPELLS.fireNova.cooldown;
+        this.cd[id] = t + SPELLS.fireNova.cooldown - TE.trialByFireNovaCdPerRank * this.tal('trialByFire');
         this.gcdUntil = t + C.gcd;
         return true;
       }
@@ -701,7 +710,14 @@ class Fight {
       if (!this.alive()) break;
       if (this.enc.targetAttacksYou && this.t >= this.mobNextSwing) {
         this.mobNextSwing = this.t + this.enc.targetSwingSpeed;
-        if (this.lsCharges > 0 && this.t >= this.lsReadyAt && this.rng.chance(this.enc.targetHitChance)) {
+        // Ergebnis des Mob-Schlags: Ausweichen/Parieren (Charakterbogen), sonst Verfehlen bis zur Trefferchance
+        const miss = 1 - this.enc.targetHitChance;
+        const avoid = Math.min(miss, ((this.p.avoidance?.dodge ?? DEFAULT_AVOIDANCE.dodge) + (this.p.avoidance?.parry ?? DEFAULT_AVOIDANCE.parry)) / 100);
+        const r = this.rng.next();
+        if (r < avoid) {
+          // Improved Stormstrike: Ausweichen oder Parieren setzt die Stormstrike-Abklingzeit zurück (Kampflog 2026-12-20)
+          if (this.tal('improvedStormstrike') > 0 && this.rng.chance(this.tal('improvedStormstrike') / 2)) this.cd.stormstrike = this.t;
+        } else if (r >= miss && this.lsCharges > 0 && this.t >= this.lsReadyAt) {
           this.lsCharges--;
           this.lsReadyAt = this.t + SPELLS.lightningShield.internalCooldown;
           const r = rankAt(SPELLS.lightningShield.ranks, this.p.level, this.p.knownRanks?.lightningShield)!;
