@@ -1,7 +1,8 @@
 -- EnhSim Advisor: Stat Weights aus dem Sim importieren, Upgrades im Item-Tooltip anzeigen,
 -- Dungeon-/Boss-Fenster mit Upgrade-Prozenten gegenüber der angelegten Ausrüstung.
 --   /enhsim          Fenster mit Dungeons und Bossen
---   /enhsim import   Weights-String aus dem Sim einfügen
+--   /enhsim import   Weights-String aus dem Sim einfügen (eine oder mehrere ENHSIM1-Zeilen = Profile)
+--   /enhsim profil   zum nächsten Gewichte-Profil wechseln (oder /enhsim profil <Name>)
 --   /enhsim wald     Wald-/Grasland-Bonus (dreifache Item-Effekte) an/aus
 --   /enhsim status   aktuelle Weights anzeigen
 
@@ -26,7 +27,7 @@ end
 
 -- Weights ---------------------------------------------------------------------
 
--- ENHSIM1;lvl=52;dps=210.5;dpsap=0.0712;ppm=1;scen=Questen;agi=1.4;ap=1;...
+-- ENHSIM1;lvl=52;dps=210.5;dpsap=0.0712;ppm=1;scen=Questen;prof=PvE;agi=1.4;ap=1;...
 local function parseWeights(str)
   str = (str or ""):gsub("%s+", "")
   if not str:find("^ENHSIM1;") then return nil, "Kein EnhSim-String (beginnt mit ENHSIM1;)" end
@@ -37,13 +38,84 @@ local function parseWeights(str)
     elseif k == "dpsap" then w.dpsap = tonumber(v)
     elseif k == "ppm" then w.ppm = tonumber(v)
     elseif k == "scen" then w.scen = v
+    elseif k == "prof" then w.prof = v
     else w.w[k] = tonumber(v) end
   end
   if not w.w.ap or not w.dpsap or w.dpsap <= 0 then return nil, "Werte fehlen (ap, dpsap)" end
   return w
 end
 
-local function weights() return db().weights end
+-- Mehrere Profile (z. B. PvE, PvP-Leveln, PvP-Set): jede ENHSIM1-Zeile ist ein Profil
+local function parseWeightSet(str)
+  str = (str or ""):gsub("%s+", "")
+  local list, pos = {}, 1
+  while true do
+    local a = str:find("ENHSIM1;", pos, true)
+    if not a then break end
+    local b = str:find("ENHSIM1;", a + 8, true)
+    local W, err = parseWeights(str:sub(a, (b or 0) - 1))
+    if not W then return nil, err end
+    W.prof = W.prof or W.scen or "Standard"
+    list[#list + 1] = W
+    if not b then break end
+    pos = b
+  end
+  if #list == 0 then return nil, "Kein EnhSim-String (beginnt mit ENHSIM1;)" end
+  return list
+end
+
+-- Gespeichert: db().profiles[Name] = Weights, db().profileOrder = { Namen }, db().active = Name
+local function profiles()
+  local d = db()
+  if not d.profiles then
+    d.profiles, d.profileOrder = {}, {}
+    if d.weights then
+      local name = d.weights.prof or d.weights.scen or "Standard"
+      d.weights.prof = name
+      d.profiles[name] = d.weights
+      d.profileOrder[1] = name
+      d.active = name
+    end
+    d.weights = nil
+  end
+  return d.profiles, d.profileOrder
+end
+
+local function weights()
+  local p, order = profiles()
+  local d = db()
+  if d.active and p[d.active] then return p[d.active] end
+  d.active = order[1]
+  return d.active and p[d.active] or nil
+end
+
+local function setProfile(name)
+  local p, order = profiles()
+  if not name then
+    -- nächstes Profil
+    local i = 0
+    for j, n in ipairs(order) do if n == db().active then i = j end end
+    name = order[(i % math.max(1, #order)) + 1]
+  else
+    local low = name:lower()
+    for _, n in ipairs(order) do if n:lower() == low or n:lower():find(low, 1, true) == 1 then name = n break end end
+  end
+  if not name or not p[name] then return nil end
+  db().active = name
+  return p[name]
+end
+
+local function storeProfiles(list)
+  local p, order = profiles()
+  for _, W in ipairs(list) do
+    if not p[W.prof] then order[#order + 1] = W.prof end
+    p[W.prof] = W
+  end
+  -- aktives Profil behalten, falls es im Import vorkommt, sonst das erste importierte
+  local keep = false
+  for _, W in ipairs(list) do if W.prof == db().active then keep = true end end
+  if not keep then db().active = list[1].prof end
+end
 
 -- Tooltip-Zeilen lesen ----------------------------------------------------------
 
@@ -85,7 +157,7 @@ end
 
 -- Werte aus dem Tooltip (dieselben Regeln wie im Sim, src/import.ts und src/effects.ts) ----
 
-local WORDS = { strength = "str", agility = "agi", stamina = "sta", intellect = "int", spirit = "spi" }
+local WORDS = { strength = "str", agility = "agi", stamina = "sta", intellect = "int", spirit = "spi", armor = "armor" }
 
 local function clean(s)
   s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|4([^:;]+):[^;]*;", "%1")
@@ -147,6 +219,8 @@ local function parseItem(lines)
     if sign and WORDS[word:lower()] then
       add(WORDS[word:lower()], tonumber(n) * (sign == "-" and -1 or 1))
     else
+      local arm = low:match("^(%d+) armor$")
+      if arm then add("armor", tonumber(arm)) end
       local d = low:match("%(([%d%.,]+) damage per second%)")
       if d then r.wdps = tonumber((d:gsub(",", "."))) end
       local mp = low:match("^restores %+?(%d+) mana per 5 sec")
@@ -349,7 +423,7 @@ local function onTooltip(tt)
   if not slots then return end
   local id = tonumber(link:match("item:(%d+)"))
   local c = compare(slots, itemFromLink(link), id, W, LOC_KIND[loc])
-  tt:AddLine("EnhSim: " .. gainText(c))
+  tt:AddLine("EnhSim" .. (W.prof and (" (" .. W.prof .. ")") or "") .. ": " .. gainText(c))
   if c.note then tt:AddLine("|cff999999EnhSim: " .. c.note .. "|r") end
   if tt.Show then tt:Show() end
 end
@@ -433,8 +507,8 @@ local SLOT_GROUP = {
 local GROUP_ORDER = { "Waffe", "Kopf", "Hals", "Schultern", "Rücken", "Brust", "Handgelenke", "Hände", "Taille", "Beine", "Füße", "Ringe", "Schmuck", "Schildhand", "Totem" }
 local GROUP_SLOTS = { Waffe = { 16 }, Kopf = { 1 }, Hals = { 2 }, Schultern = { 3 }, ["Rücken"] = { 15 }, Brust = { 5 }, Handgelenke = { 9 }, ["Hände"] = { 10 }, Taille = { 6 }, Beine = { 7 }, ["Füße"] = { 8 }, Ringe = { 11, 12 }, Schmuck = { 13, 14 }, Schildhand = { 17 }, Totem = { 18 } }
 
-local STAT_SHORT = { str = "Stä", agi = "Bew", sta = "Aus", int = "Int", spi = "Wil", ap = "AP", crit = "% Krit", hit = "% Hit", spellPower = "ZM", natureSpellPower = "Natur", fireSpellPower = "Feuer", mp5 = "mp5", haste = "% Tempo", expertise = "Exp", spellCrit = "% ZKrit", spellHit = "% ZHit" }
-local STAT_ORDER = { "str", "agi", "int", "spi", "sta", "ap", "crit", "hit", "haste", "expertise", "spellPower", "natureSpellPower", "fireSpellPower", "spellCrit", "spellHit", "mp5" }
+local STAT_SHORT = { armor = "Rüstung", str = "Stä", agi = "Bew", sta = "Aus", int = "Int", spi = "Wil", ap = "AP", crit = "% Krit", hit = "% Hit", spellPower = "ZM", natureSpellPower = "Natur", fireSpellPower = "Feuer", mp5 = "mp5", haste = "% Tempo", expertise = "Exp", spellCrit = "% ZKrit", spellHit = "% ZHit" }
+local STAT_ORDER = { "str", "agi", "int", "spi", "sta", "armor", "ap", "crit", "hit", "haste", "expertise", "spellPower", "natureSpellPower", "fireSpellPower", "spellCrit", "spellHit", "mp5" }
 
 local function statSummary(it)
   local parts = {}
@@ -803,6 +877,10 @@ local function refresh()
   renderList(W, level)
   if win.mode == "overview" then renderOverview(W, level) else renderDungeon(W, level) end
   win.footer:SetText(string.format("Weights: %s · Level %s · %s DPS%s", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0), db().forest and " · Wald/Grasland" or ""))
+  if win.profileBtn then
+    local _, order = profiles()
+    win.profileBtn:SetText("Profil: " .. (W.prof or "?") .. (#order > 1 and "  ›" or ""))
+  end
 end
 
 local function checkbox(parent, label, key, x)
@@ -870,6 +948,14 @@ local function buildWindow()
   checkbox(win, "Nur Upgrades", "onlyUpgrades", 14)
   checkbox(win, "Raids einbeziehen", "includeRaids", 130)
   checkbox(win, "Wald/Grasland (dreifache Effekte)", "forest", 280)
+  -- Gewichte-Profil umschalten (PvE, PvP-Leveln, PvP-Set ...)
+  local pb = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+  pb:SetSize(160, 22)
+  pb:SetPoint("BOTTOMLEFT", 505, 9)
+  pb:SetScript("OnClick", function()
+    if setProfile() then refresh() end
+  end)
+  win.profileBtn = pb
   win.footer = text(win, "GameFontDisableSmall", "RIGHT")
   win.footer:SetPoint("BOTTOMRIGHT", -14, 14)
 end
@@ -925,11 +1011,14 @@ local function importDialog()
     ok:SetPoint("BOTTOM", 0, 12)
     ok:SetText("Übernehmen")
     ok:SetScript("OnClick", function()
-      local W, err = parseWeights(imp.edit:GetText())
-      if not W then print("|cffff5555EnhSim:|r " .. err) return end
-      db().weights = W
+      local list, err = parseWeightSet(imp.edit:GetText())
+      if not list then print("|cffff5555EnhSim:|r " .. err) return end
+      storeProfiles(list)
       itemCache, equippedCache = {}, {}
-      print(string.format("|cff33ff33EnhSim:|r Stat Weights übernommen (%s, Level %s, %s DPS).", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0)))
+      local names = {}
+      for _, W in ipairs(list) do names[#names + 1] = W.prof end
+      local W = weights()
+      print(string.format("|cff33ff33EnhSim:|r Stat Weights übernommen (%s, Level %s, %s DPS): %s. Aktiv: %s (/enhsim profil zum Wechseln).", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0), table.concat(names, ", "), W.prof or "?"))
       imp:Hide()
       if win and win:IsShown() then refresh() end
     end)
@@ -946,18 +1035,30 @@ SlashCmdList["ENHSIM"] = function(msg)
   elseif msg == "wald" then
     db().forest = not db().forest
     print("|cff33ff33EnhSim:|r Wald/Grasland-Bonus " .. (db().forest and "an" or "aus"))
+  elseif msg == "profil" or msg:find("^profil ") or msg == "profile" or msg:find("^profile ") then
+    local name = msg:match("^profile?%s+(.+)$")
+    local W = setProfile(name)
+    if not W then
+      local _, order = profiles()
+      print("EnhSim: Profil nicht gefunden. Vorhanden: " .. (#order > 0 and table.concat(order, ", ") or "keine (/enhsim import)"))
+      return
+    end
+    print(string.format("|cff33ff33EnhSim:|r Profil %s aktiv (Ausdauer %s AP, Rüstung %s AP).", W.prof or "?", fmt(W.w.sta or 0, 2), fmt(W.w.armor or 0, 2)))
+    if win and win:IsShown() then refresh() end
   elseif msg == "status" then
     local W = weights()
     if not W then print("EnhSim: keine Stat Weights importiert (/enhsim import)") return end
     local parts = {}
     for k, v in pairs(W.w) do parts[#parts + 1] = k .. "=" .. fmt(v, 2) end
     table.sort(parts)
+    local _, order = profiles()
+    print(string.format("EnhSim: Profil %s (vorhanden: %s)", W.prof or "?", table.concat(order, ", ")))
     print(string.format("EnhSim: %s, Level %s, %s DPS, %s DPS je AP", W.scen or "?", tostring(W.lvl or "?"), fmt(W.dps or 0), fmt(W.dpsap or 0, 4)))
     print("  " .. table.concat(parts, ", "))
   elseif msg == "help" or msg == "?" then
-    print("EnhSim: /enhsim (Dungeon-Fenster), /enhsim import, /enhsim wald, /enhsim status, /enhexport (Export)")
+    print("EnhSim: /enhsim (Dungeon-Fenster), /enhsim import, /enhsim profil [Name], /enhsim wald, /enhsim status, /enhexport (Export)")
   else toggleWindow() end
 end
 
 -- Für Tests außerhalb des Spiels
-EnhSimAdvisor = { parseItem = parseItem, parseWeights = parseWeights, score = score, compare = compare, lootItem = lootItem, LOOT_KIND = LOOT_KIND, LOOT_SLOTS = LOOT_SLOTS }
+EnhSimAdvisor = { parseItem = parseItem, parseWeights = parseWeights, parseWeightSet = parseWeightSet, setProfile = setProfile, storeProfiles = storeProfiles, weights = weights, score = score, compare = compare, lootItem = lootItem, LOOT_KIND = LOOT_KIND, LOOT_SLOTS = LOOT_SLOTS }

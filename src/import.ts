@@ -17,6 +17,9 @@ interface ExportData {
   class?: string;
   stats?: Record<string, ExportStat>;
   attackPower?: { base?: number; pos?: number; neg?: number };
+  /** Lebenspunkte (Maximum) und Rüstung aus dem Charakterfenster */
+  health?: number;
+  armor?: number;
   meleeHit?: number;
   spellHit?: number;
   spellPowerNature?: number;
@@ -25,6 +28,9 @@ interface ExportData {
   spells?: { name: string; rank?: string; tooltip?: string[] }[];
   auras?: AuraEntry[];
   meleeCrit?: number;
+  dodge?: number;
+  parry?: number;
+  spellCritNature?: number;
   mana?: number;
   manaRegen?: { base?: number; casting?: number };
   attackSpeed?: { main?: number };
@@ -86,9 +92,9 @@ export function parseWeaponTooltip(lines: string[] | undefined): Weapon | undefi
   return { min: Number(dmg[1]), max: Number(dmg[2]), speed: Number(speed[1].replace(',', '.')), twoHand, type, ...(procs.length ? { procs } : {}) };
 }
 
-const STAT_WORDS: Record<string, 'str' | 'agi' | 'sta' | 'int' | 'spi'> = {
+const STAT_WORDS: Record<string, 'str' | 'agi' | 'sta' | 'int' | 'spi' | 'armor'> = {
   strength: 'str', stärke: 'str', agility: 'agi', beweglichkeit: 'agi', stamina: 'sta', ausdauer: 'sta',
-  intellect: 'int', intelligenz: 'int', spirit: 'spi', willenskraft: 'spi',
+  intellect: 'int', intelligenz: 'int', spirit: 'spi', willenskraft: 'spi', armor: 'armor', rüstung: 'armor',
 };
 
 /** Liest Werte aus den Tooltip-Zeilen eines Items (englischer Client; deutsche Begriffe teilweise). */
@@ -99,6 +105,9 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
     const line = raw.trim();
     let m = line.match(/^([+-])(\d+) ([A-Za-zäöü]+)$/);
     if (m && STAT_WORDS[m[3].toLowerCase()]) { add(STAT_WORDS[m[3].toLowerCase()], Number(m[2]) * (m[1] === '-' ? -1 : 1)); continue; }
+    // Grundrüstung des Items („235 Armor“)
+    m = line.match(/^(\d+) (Armor|Rüstung)$/i);
+    if (m) { add('armor', Number(m[1])); continue; }
     if (/^(Enchanted|Verzaubert):/i.test(line)) {
       for (const e of line.matchAll(/([A-Za-zäöü]+) \+(\d+)/g)) {
         const k = STAT_WORDS[e[1].toLowerCase()];
@@ -216,7 +225,7 @@ export function importExport(json: string): ImportResult {
 
   // Höchster gelernter Rang je Spell
   const RANK_NAMES: Record<string, KnownRankKey> = {
-    'Earth Shock': 'earthShock', 'Flame Shock': 'flameShock', 'Lightning Bolt': 'lightningBolt',
+    'Earth Shock': 'earthShock', 'Flame Shock': 'flameShock', 'Lightning Bolt': 'lightningBolt', 'Chain Lightning': 'chainLightning',
     'Lightning Shield': 'lightningShield', 'Searing Totem': 'searingTotem', 'Fire Nova': 'fireNova',
     'Rockbiter Weapon': 'rockbiter', 'Windfury Weapon': 'windfuryWeapon', 'Windfury Totem': 'windfuryTotem',
     'Flametongue Weapon': 'flametongue',
@@ -253,6 +262,7 @@ export function importExport(json: string): ImportResult {
       buffs: [],
       consumables: [],
       pullWithLightningBolt: true,
+      ...(typeof d.dodge === 'number' && typeof d.parry === 'number' ? { avoidance: { dodge: d.dodge, parry: d.parry } } : {}),
   };
   if (Object.keys(equipped).length) {
     const items = Object.values(equipped);
@@ -266,14 +276,31 @@ export function importExport(json: string): ImportResult {
   if (detected.imbue) all.push(`Imbue ${detected.imbue}`);
   if (detected.wellFed) all.push('Well Fed (Essen unbekannt)');
   if (all.length) warnings.push(`Beim Export aktiv: ${all.join(', ')}. Werte wurden ohne sie übernommen; im Reiter Buffs kannst du sie übernehmen.`);
-  if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export (wirken nicht in der Sim): ${detected.unknown.join(', ')}`);
+  // Überleben: HP ohne Ausdauer und Rüstung, die nicht von Items/Beweglichkeit kommt
+  const staTotal = d.stats?.sta?.total ?? d.stats?.sta?.base;
+  const agiTotal = d.stats?.agi?.total ?? d.stats?.agi?.base;
+  if (typeof d.health === 'number' && staTotal !== undefined) {
+    // Warchief's Blessing gibt +300 HP (Export Level 52: 2300 -> 2600 bei gleicher Ausdauer)
+    const buffHp = detected.buffs.includes('warchiefsBlessing') ? 300 : 0;
+    const armor = typeof d.armor === 'number' ? d.armor - (gear.armor ?? 0) - 2 * (agiTotal ?? 0) : 0;
+    profile.survival = { baseHealth: d.health - buffHp - 10 * staTotal, extraArmor: Math.max(0, armor) };
+  }
   const apTotal = d.attackPower ? (d.attackPower.base ?? 0) + (d.attackPower.pos ?? 0) - (d.attackPower.neg ?? 0) : undefined;
   let totals: TotalCheck[] = [];
   if (detected.combat.length) {
+    if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export: ${detected.unknown.join(', ')}`);
     warnings.push(`Kampf-Effekte liefen beim Export (${detected.combat.join(', ')}), Werte-Abgleich übersprungen`);
-  } else if (!detected.wellFed) {
-    totals = checkTotals(profile, detected, { ap: apTotal, meleeCrit: d.meleeCrit, mana: d.mana, regen: d.manaRegen?.base, attackSpeed: d.attackSpeed?.main });
+  } else if (detected.wellFed) {
+    if (detected.unknown.length) warnings.push(`Unbekannte Buffs beim Export: ${detected.unknown.join(', ')}`);
+  } else {
+    totals = checkTotals(profile, detected, { ap: apTotal, meleeCrit: d.meleeCrit, mana: d.mana, regen: d.manaRegen?.base, attackSpeed: d.attackSpeed?.main, spellCrit: d.spellCritNature });
     const bad = totals.filter((t) => !t.ok);
+    if (detected.unknown.length) {
+      const list = detected.unknown.map((n) => detected.unknownTips[n] ? `${n} („${detected.unknownTips[n]}“)` : n).join(', ');
+      warnings.push(bad.length
+        ? `Unbekannte Buffs beim Export (wirken nicht in der Sim): ${list}`
+        : `Buffs ohne Einfluss auf deine Werte (Reittier, Forever-Auren o. Ä.; AP, Krit, Mana, Regeneration und Tempo stimmen trotzdem): ${list}`);
+    }
     if (bad.length) warnings.push(`Abgleich mit dem Charakterfenster weicht ab: ${bad.map((t) => `${t.name} Spiel ${+t.game.toFixed(2)} / Sim ${+t.sim.toFixed(2)}`).join(', ')}. Ein Buff ist der Sim unbekannt oder eine Formel stimmt nicht.`);
   }
 

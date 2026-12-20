@@ -31,8 +31,12 @@ export interface BuffDef {
   special?: 'windfuryTotem';
   /** Nahkampftempo (0,15 = +15 %) */
   meleeHaste?: number;
+  /** Zaubertempo (0.15 = +15 %) */
+  spellHaste?: number;
   /** Manatrank: stellt min-max Mana wieder her, 2 min Cooldown */
   manaPotion?: { min: number; max: number };
+  /** Dämonische/Dunkle Rune: min-max Mana, eigene 2-min-Abklingzeit (getrennt von Tränken) */
+  manaRune?: { min: number; max: number };
   meta: Meta;
 }
 
@@ -94,7 +98,7 @@ export const BUFFS: Record<string, BuffDef> = {
   rallyingCry: { name: 'Rallying Cry of the Dragonslayer', minLevel: 1, cat: 'welt', group: 'rallyingCry', stats: { ap: 140, crit: 5, spellCrit: 10 }, meta: CL },
   songflower: { name: 'Songflower Serenade', minLevel: 1, cat: 'welt', group: 'songflower', stats: { str: 15, agi: 15, sta: 15, int: 15, spi: 15, crit: 5, spellCrit: 5 }, meta: CL },
   spiritOfZandalar: { name: 'Spirit of Zandalar (+15 % Werte)', minLevel: 1, cat: 'welt', group: 'zandalar', statMultiplier: 1.15, meta: CL },
-  warchiefsBlessing: { name: "Warchief's Blessing (+15 % Tempo, +10 mp5)", minLevel: 1, cat: 'welt', group: 'warchief', meleeHaste: 0.15, stats: { mp5: 10 }, meta: { status: 'bestätigt', quelle: 'Export 2026-12-04: Angriffstempo 3,2 -> 2,783 (= /1,15), Regeneration +2/s (= 10 mp5)' } },
+  warchiefsBlessing: { name: "Warchief's Blessing (+15 % Tempo, +10 mp5)", minLevel: 1, cat: 'welt', group: 'warchief', meleeHaste: 0.15, spellHaste: 0.15, stats: { mp5: 10 }, meta: { status: 'bestätigt', quelle: 'Export 2026-12-04: Angriffstempo 3,2 -> 2,783 (= /1,15), Regeneration +2/s (= 10 mp5); Export 2026-12-06: Lightning Bolt 2,5 -> 2,2 s, 1,5 -> 1,3 s, 2,0 -> 1,7 s (= /1,15, Zaubertempo abgeleitet)' } },
   fengusFerocity: { name: "Fengus' Ferocity (+200 AP)", minLevel: 1, cat: 'welt', group: 'fengus', stats: { ap: 200 }, meta: CL },
   slipkiksSavvy: { name: "Slip'kik's Savvy (+3 % Zauberkrit)", minLevel: 1, cat: 'welt', group: 'slipkik', stats: { spellCrit: 3 }, meta: CL },
 };
@@ -122,6 +126,9 @@ export const CONSUMABLES: Record<string, BuffDef> = {
   elixirOfGreaterFirepower: { name: 'Elixir of Greater Firepower (+40 Feuer)', minLevel: 50, cat: 'elixier', group: 'fireElixir', stats: { fireSpellPower: 40 }, meta: CL },
   mageblood: { name: 'Mageblood Potion (+12 mp5)', minLevel: 40, cat: 'elixier', group: 'mageblood', stats: { mp5: 12 }, meta: CL },
   spiritOfZanza: { name: 'Spirit of Zanza (+50 Spi, +50 Sta)', minLevel: 55, cat: 'elixier', group: 'zanza', stats: { spi: 50, sta: 50 }, meta: CL },
+  elixirOfNaturePower: { name: 'Elixir of Nature Power (+40 Natur)', minLevel: 50, cat: 'elixier', group: 'natureElixir', stats: { natureSpellPower: 40 }, meta: { status: 'forever-quelle', quelle: 'Forever-Item 250343 (wowsims/forever db.json)' } },
+  greaterMagebloodElixir: { name: 'Greater Mageblood Elixir (+20 mp5)', minLevel: 50, cat: 'elixier', group: 'mageblood', stats: { mp5: 20 }, meta: { status: 'forever-quelle', quelle: 'Forever-Item 250341 (wowsims/forever db.json)' } },
+  elixirOfSages: { name: 'Elixir of Sages (+18 Int, +18 Spi)', minLevel: 44, cat: 'elixier', group: 'sages', stats: { int: 18, spi: 18 }, meta: CL },
   flaskOfSupremePower: { name: 'Flask of Supreme Power (+150 Zauberschaden)', minLevel: 50, cat: 'elixier', group: 'flask', stats: { spellPower: 150 }, meta: CL },
   scrollOfStrength2: { name: 'Scroll of Strength II (+9 Str)', minLevel: 15, cat: 'elixier', group: 'scrollStr', stats: { str: 9 }, meta: CL },
   scrollOfStrength4: { name: 'Scroll of Strength IV (+17 Str)', minLevel: 45, cat: 'elixier', group: 'scrollStr', stats: { str: 17 }, meta: CL },
@@ -150,6 +157,7 @@ export const CONSUMABLES: Record<string, BuffDef> = {
   greaterManaPotion: { name: 'Greater Mana Potion', minLevel: 31, cat: 'trank', group: 'manaPotion', manaPotion: { min: 700, max: 900 }, meta: CL },
   superiorManaPotion: { name: 'Superior Mana Potion', minLevel: 41, cat: 'trank', group: 'manaPotion', manaPotion: { min: 900, max: 1500 }, meta: CL },
   majorManaPotion: { name: 'Major Mana Potion', minLevel: 49, cat: 'trank', group: 'manaPotion', manaPotion: { min: 1350, max: 2250 }, meta: CL },
+  demonicRune: { name: 'Demonic/Dark Rune (900-1500 Mana)', minLevel: 40, cat: 'trank', group: 'manaRune', manaRune: { min: 900, max: 1500 }, meta: CL },
 
   // Wetzsteine stapeln in Forever mit Imbues (Blizzard Class Deep Dive); Öle als Annahme ebenso
   roughSharpeningStone: { name: 'Rough Sharpening/Weightstone (+2)', minLevel: 1, cat: 'waffe', group: 'weaponTemp', weaponDamage: 2, meta: CL },

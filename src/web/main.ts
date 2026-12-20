@@ -3,6 +3,7 @@
  * Ergebnisse, Stat Weights, Caps, Rotation und Gear-Optimierer anzeigen.
  * Gerechnet wird in einem Web Worker, damit die Seite flüssig bleibt.
  */
+import { countSetPieces, setBonuses } from '../sets.ts';
 import defaultExport from '../../test/fixtures/export-troll-52-v2.json' with { type: 'json' };
 import { attackTable, spellHitChance } from '../combat.ts';
 import { TALENT_LAYOUT } from '../data/talentLayout.ts';
@@ -16,9 +17,11 @@ import { buffLabel, type TotalCheck } from '../exportBuffs.ts';
 import { OWN_TOTEM_RANK } from '../stats.ts';
 import type { RotationCandidate } from '../optimize.ts';
 import { ALL_ABILITIES, availableAbilities, DEFAULT_ROTATION, simulateLog, type LogEntry, type SimSummary } from '../sim.ts';
-import type { CreatureType, Encounter, Imbue, Profile, Race, Stats } from '../types.ts';
-import type { WeightResult } from '../weights.ts';
-import { weightsAddon, weightsPawn, weightsPlain } from '../weightExport.ts';
+import type { CreatureType, Encounter, Imbue, Profile, Race, Spec, Stats } from '../types.ts';
+import { availableEleAbilities, ELE_DEFAULT_OPTIONS, ELE_DEFAULT_ROTATION, ELE_DEFAULT_TALENTS } from '../elemental.ts';
+import { refDpsPerPoint, type WeightRun } from '../weights.ts';
+import { weightsAddonProfiles, weightsPawn, weightsPlain } from '../weightExport.ts';
+import { SURVIVAL_ASSUMPTIONS, survivalState, weightProfiles } from '../survival.ts';
 import { runJob, type Job, type UpgradeResult } from './jobs.ts';
 import type { ItemWeights, UpgradeSuggestion } from '../upgrades.ts';
 
@@ -107,12 +110,18 @@ interface State {
   extra: Partial<Stats>;
   enc: EncSettings;
   accuracy: number;
+  /** Gewichte-Profil für Pawn/Liste und Upgrades (pve, pvpLeveln, pvp) */
+  wprof?: string;
   importWarnings: string[];
   /** Beim Export aktive Buffs und Abgleich der Gesamtwerte */
   exportBuffs?: { buffs: string[]; consumables: string[]; imbue?: Imbue; wellFed: boolean; unknown: string[]; totals: TotalCheck[] };
   tab: string;
   up: { lookahead: number; minQuality: number; includeRaids: boolean; includeClassic: boolean };
+  /** Talente der gerade nicht gewählten Spezialisierung (zum Zurückwechseln) */
+  otherTalents?: Record<string, number>;
 }
+
+const isEle = () => state.profile.spec === 'elemental';
 
 const PRESETS: Record<EncounterPreset, string> = {
   questen: 'Questen (10 Mobs am Stück, mit Trinken)',
@@ -136,6 +145,8 @@ function fromExport(json: string, keep?: State): State {
   p.buffs = keep?.profile.buffs ?? (p.level >= 10 ? ['strengthOfEarth'] : []);
   p.consumables = keep?.profile.consumables ?? [];
   p.imbue = keep?.profile.imbue ?? p.imbue;
+  if (keep?.profile.spec) p.spec = keep.profile.spec;
+  if (keep?.profile.ele) p.ele = keep.profile.ele;
   return {
     profile: p,
     equipped: r.equipped,
@@ -184,7 +195,7 @@ function iterations(enc: Encounter) {
 // ------------------------------------------------------------------ Ergebnisse
 
 let lastSum: SimSummary | undefined;
-let weights: { baseDps: number; weights: WeightResult[]; iterations: number } | undefined;
+let weights: WeightRun | undefined;
 let rotations: RotationCandidate[] | undefined;
 let gearRes: GearOptResult | undefined;
 let upRes: UpgradeResult | undefined;
@@ -236,7 +247,7 @@ async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
 
 const STAT_LABEL: Record<string, string> = {
   str: 'Stärke', agi: 'Beweglichkeit', sta: 'Ausdauer', int: 'Intelligenz', spi: 'Willenskraft', ap: 'Angriffskraft',
-  crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
+  armor: 'Rüstung', crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
   spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %', haste: 'Tempo 1 %',
 };
 
@@ -244,6 +255,7 @@ const ABILITY_LABEL: Record<string, string> = {
   rageOfTheFarseer: 'Rage of the Farseer', bloodFury: 'Blood Fury', berserking: 'Berserking', stormstrike: 'Stormstrike',
   earthShockSS: 'Earth Shock (nur mit Stormstrike-Buff)', earthShock: 'Earth Shock', flameShock: 'Flame Shock',
   lightningShield: 'Lightning Shield', searingTotem: 'Searing Totem', fireNova: 'Fire Nova Totem',
+  lightningMastery: 'Lightning Mastery', chainLightning: 'Chain Lightning', lightningBolt: 'Lightning Bolt', manaRune: 'Demonic/Dark Rune',
   pullBolt: 'Lightning Bolt (Pull)', maelstromBolt5: 'Lightning Bolt bei 5 Maelstrom', maelstromBolt4: 'Lightning Bolt bei 4 Maelstrom', maelstromBolt3: 'Lightning Bolt bei 3 Maelstrom',
 };
 
@@ -321,23 +333,34 @@ function renderResults() {
   const wb = $('#weights');
   if (busy.weights) wb.innerHTML = `<p class="busy" id="busy-weights">${esc(busy.weights)}</p>`;
   else if (weights) {
+    const profs = weightProfiles(simProfile(), enc, sum.stats, weights);
+    const cur = profs.find((x) => x.id === (state.wprof ?? 'pvpLeveln')) ?? profs[0];
+    const sv = survivalState(simProfile(), sum.stats);
+    const g = (pw: typeof cur, k: string) => fmt(pw.weights.find((r) => r.stat === k)?.perAp ?? 0, 2);
     const rows = [...weights.weights].sort((a, b) => b.perAp - a.perAp);
     const maxW = Math.max(...rows.map((r) => r.perAp), 1);
-    wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">in AP</th><th></th></tr></thead><tbody>${rows.map((r) => `
+    wb.innerHTML = `<div class="scroll"><table class="wt"><thead><tr><th>Wert</th><th class="num">DPS je Punkt</th><th class="num">${isEle() ? 'in Zauberschaden' : 'in AP'}</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr><th>${STAT_LABEL[r.stat] ?? r.stat}</th><td class="num">${fmt(r.dpsPerPoint, 3)} <small>± ${fmt(r.stdErr * 1.96, 3)}</small></td>
       <td class="num"><b>${fmt(r.perAp, 2)}</b></td><td class="wbar"><i style="width:${Math.max(0, (100 * r.perAp) / maxW)}%"></i></td></tr>`).join('')}</tbody></table></div>
       <p class="hint">Krit, Hit, Zauber-Hit, Expertise und Tempo pro 1 %, alles andere pro Punkt. ${weights.iterations.toLocaleString('de-DE')} Durchläufe je Wert, ± ist der 95-%-Fehlerbalken.</p>
+      <h4>Ausdauer und Rüstung je Profil</h4>
+      <div class="scroll"><table class="wt"><thead><tr><th>Profil</th><th class="num">Ausdauer</th><th class="num">Rüstung</th><th>Bedeutung</th></tr></thead><tbody>${profs.map((pw) => `
+        <tr><th>${esc(pw.name)}</th><td class="num"><b>${g(pw, 'sta')}</b></td><td class="num"><b>${g(pw, 'armor')}</b></td><td><small>${esc(pw.desc)}</small></td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">In AP. Hergeleitet, nicht simuliert: ${fmt(sv.health, 0)} HP (${SURVIVAL_ASSUMPTIONS.hpPerSta} je Ausdauer), ${fmt(sv.armor, 0)} Rüstung. Rüstung kürzt beim Questen die Esspause (Mob ungemindert ${fmt(SURVIVAL_ASSUMPTIONS.mobDpsPerLevel * enc.targetLevel, 0)} DPS). Überleben zählt nach Duell-Regel: 1 % mehr effektive HP = 1 % mehr DPS, Rüstung nur gegen ${fmt(100 * SURVIVAL_ASSUMPTIONS.physShare, 0)} % physische Gegner. Resilienz bleibt außen vor.</p>
+      <label class="f"><span>Profil für Pawn, Liste und Upgrades</span><select id="wprof">${profs.map((pw) => `<option value="${pw.id}"${pw.id === cur.id ? ' selected' : ''}>${esc(pw.name)}</option>`).join('')}</select></label>
       <h4>Kopieren</h4>
       <div class="copy">${([
-        ['addon', 'Für das Addon (/enhsim import)', weightsAddon(weights.weights, { baseDps: weights.baseDps, level: state.profile.level, scenario: PRESETS[state.enc.preset], ppm: state.profile.weaponProcPpm })],
-        ['pawn', 'Pawn-Importstring', weightsPawn(weights.weights, `EnhSim ${state.profile.level} ${PRESETS[state.enc.preset].replace(/ \(.*$/, '')}`)],
-        ['plain', 'Liste (Punkt als Dezimalzeichen)', weightsPlain(weights.weights)],
+        ['addon', 'Für das Addon (/enhsim import, alle Profile, umschalten mit /enhsim profil)', weightsAddonProfiles(profs, { baseDps: weights.baseDps, level: state.profile.level, scenario: PRESETS[state.enc.preset], ppm: state.profile.weaponProcPpm })],
+        ['pawn', `Pawn-Importstring (${cur.name})`, weightsPawn(cur.weights, `EnhSim ${state.profile.level} ${PRESETS[state.enc.preset].replace(/ \(.*$/, '')} ${cur.name}`)],
+        ['plain', `Liste (${cur.name}, Punkt als Dezimalzeichen)`, weightsPlain(cur.weights)],
       ] as [string, string, string][]).map(([id, label, text]) => `<label class="f"><span>${label}</span><textarea readonly rows="${id === 'plain' ? 6 : 3}" id="copy-${id}">${esc(text)}</textarea></label><button class="copybtn" data-copy="copy-${id}">Kopieren</button>`).join('')}</div>`;
   } else wb.innerHTML = '<p class="hint">Rechnet jeden Wert mit denselben Zufallszahlen nach, dauert ein paar Sekunden.</p>';
 
   // Rotation
-  const rot = (state.profile.rotation?.length ? state.profile.rotation : DEFAULT_ROTATION) as string[];
-  const avail = availableAbilities(simProfile(), enc) as string[];
+  const rot = (state.profile.rotation?.length ? state.profile.rotation : isEle() ? ELE_DEFAULT_ROTATION : DEFAULT_ROTATION) as string[];
+  const avail = (isEle() ? availableEleAbilities(simProfile()) : availableAbilities(simProfile(), enc)) as string[];
+  ($('#rotation-go') as HTMLButtonElement).disabled = isEle();
+  $('#rotation-go').title = isEle() ? 'Für Elementar stellst du die Rotation im Tab Charakter ein' : '';
   $('#rotation-now').innerHTML = rot.filter((a) => avail.includes(a)).map((a) => `<li>${ABILITY_LABEL[a] ?? a}</li>`).join('');
   $('#rotation-custom').hidden = !state.profile.rotation?.length;
   const rb = $('#rotations');
@@ -391,10 +414,10 @@ function renderTimeline() {
         if (h.type === 'miss') res.push(`${esc(h.name)}: verfehlt`);
         else if (h.amount !== undefined) res.push(`${esc(h.name)} ${Math.round(h.amount)}${h.crit ? ' Krit' : ''}`);
       }
-      const label = e.name === 'manaPotion' ? `Manatrank (+${Math.round(e.amount ?? 0)} Mana)` : ABILITY_LABEL[e.name] ?? e.name;
+      const label = e.name === 'manaPotion' ? `Manatrank (+${Math.round(e.amount ?? 0)} Mana)` : e.name === 'manaRune' ? `Rune (+${Math.round(e.amount ?? 0)} Mana)` : ABILITY_LABEL[e.name] ?? e.name;
       const cd = e.cdUntil && e.cdUntil > e.t + 1.6 ? `wieder bereit bei ${ts(e.cdUntil)} s` : '';
       rows.push(`<tr class="cast"><td>${ts(e.t)}</td><td><b>${esc(label)}</b></td><td>${res.join('<br>')}</td><td class="num">${Math.round(e.mana)}</td><td class="hint">${cd}</td></tr>`);
-      if (e.name !== 'manaPotion') { busyUntil = Math.max(busyUntil, e.gcdUntil ?? e.t, e.castEnd ?? e.t); castUntil = Math.max(castUntil, e.castEnd ?? 0); lastCastT = e.t; }
+      if (e.name !== 'manaPotion' && e.name !== 'manaRune') { busyUntil = Math.max(busyUntil, e.gcdUntil ?? e.t, e.castEnd ?? e.t); castUntil = Math.max(castUntil, e.castEnd ?? 0); lastCastT = e.t; }
       i = j - 1;
       continue;
     }
@@ -442,16 +465,31 @@ function tabKampf(): string {
     <p class="hint">Maximal rechnet so lange, bis die DPS auf ±0,05 % und jedes Stat Weight auf ±0,05 AP (oder 1 %) genau sind. Das dauert Sekunden bis etwa eine Minute; der Fortschritt steht oben.</p>`;
 }
 
+const SPECS: [Spec, string][] = [['enhancement', 'Verstärkung'], ['elemental', 'Elementar']];
+
+function eleOptions(): string {
+  const o = { ...ELE_DEFAULT_OPTIONS, ...(state.profile.ele ?? {}) };
+  return `
+    <h4>Elementar-Rotation</h4>
+    ${sel('ele-lm', 'Während Lightning Mastery', [['chainLightning', 'Chain Lightning spammen'], ['lightningBolt', 'Lightning Bolt spammen']], o.lmSpell)}
+    ${num('ele-clmin', 'Chain Lightning nur über', Math.round(o.clMinMana * 100), 'min="0" max="100" step="5"', '% Mana')}
+    ${num('ele-down', 'Unter diesem Mana Lightning Bolt zwei Ränge tiefer', Math.round(o.downrankBelow * 100), 'min="0" max="100" step="5"', '%')}
+    ${chk('ele-fs', 'Flame Shock aufrechterhalten', o.flameShock)}
+    ${chk('ele-searing', 'Searing Totem stellen', o.searingTotem)}
+    <p class="hint">Bei 0 % wirkt Chain Lightning immer, wenn es bereit ist. Bei langen Kämpfen (5 Minuten und mehr) sind 40 % meist besser, weil sonst das Mana knapp wird.</p>`;
+}
+
 function tabChar(): string {
   const p = state.profile;
   const kr = p.knownRanks ?? {};
   return `
+    ${sel('p-spec', 'Spezialisierung', SPECS, p.spec ?? 'enhancement')}
     <div class="row">
       ${num('p-level', 'Level', p.level, 'min="1" max="60"')}
       ${sel('p-race', 'Rasse', RACES, p.race)}
     </div>
-    ${sel('p-imbue', 'Waffen-Imbue', IMBUES, p.imbue)}
-    ${chk('p-pull', 'Kampf mit Lightning Bolt eröffnen', !!p.pullWithLightningBolt)}
+    ${isEle() ? eleOptions() : `${sel('p-imbue', 'Waffen-Imbue', IMBUES, p.imbue)}
+    ${chk('p-pull', 'Kampf mit Lightning Bolt eröffnen', !!p.pullWithLightningBolt)}`}
     <h4>Gelernte Ränge</h4>
     <p class="hint">Aus dem Export. In Forever gibt es höhere Ränge teils nur über Tafeln.</p>
     <div class="ranks">${Object.entries(kr).map(([k, v]) => `<span>${esc(k)} <b>${v || '–'}</b></span>`).join('') || '<span>alle Ränge bis zum Level</span>'}</div>`;
@@ -512,6 +550,16 @@ function itemOptions(slot: GearSlot): GearItem[] {
   return all.filter((it) => slotsFor(it.kind).includes(slot) && !seen.has(it.key) && seen.add(it.key));
 }
 
+/** Aktive Set-Boni des angelegten Gears, mit Hinweis, was simuliert wird */
+function setBonusBox(): string {
+  const pieces = countSetPieces(Object.values(state.equipped).map((it) => it?.itemId));
+  const r = setBonuses(pieces);
+  if (!r.active.length) return '';
+  return `<h4>Set-Boni</h4>${r.active.map((a) => `<p class="setb"><b>${esc(a.name)}</b> (${a.pieces} Teile)<br>${a.bonuses.map((b) =>
+    `<span class="${b.modeled ? 'ok' : b.note && /nicht simuliert|nicht umgesetzt|nicht hinterlegt|getroffen/.test(b.note) ? 'warn' : 'hint'}">${b.pieces ? `(${b.pieces}) ` : ''}${esc(b.text)}${b.modeled ? ' ✓' : ` – ${esc(b.note ?? '')}`}</span>`).join('<br>')}</p>`).join('')}
+    <p class="hint">Set-Boni aus wowsims/forever (Spieldaten und gemessene Proc-Raten). ✓ = in der Sim eingerechnet.</p>`;
+}
+
 function tabGear(): string {
   const g = gearRes;
   const bagCount = state.bagItems.length;
@@ -533,6 +581,7 @@ function tabGear(): string {
         <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select></div>
         <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur && (cur.procs?.length || cur.uses?.length || cur.procBuffs?.length || cur.weapon?.procs?.length) ? ` · <span class="ok" title="${esc([...(cur.weapon?.procs ?? []), ...(cur.procs ?? []), ...(cur.uses ?? []), ...(cur.procBuffs ?? [])].map((x) => x.text + ('rateSource' in x && x.rateSource ? ` [${x.ppm !== undefined ? fmt(x.ppm, 2) + ' Procs/min' : Math.round((x.chance ?? 0) * 100) + ' % je Treffer'}, ${x.rateSource}]` : '')).join('\n'))}">Effekt simuliert</span>` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>
+    ${setBonusBox()}
     ${num('p-ppm', 'Waffen-Procs pro Minute („Chance on hit“)', state.profile.weaponProcPpm ?? 1, 'min="0" max="10" step="0.1"')}
     <p class="hint">Forever nennt keine Proc-Raten. 1,0 pro Minute ist die übliche Classic-Annahme. Schaden-Procs (Blutung, Schattenblitz, Gift) werden simuliert, Heilung und Debuffs nicht.</p>
     <h4>Item von Hand hinzufügen</h4>
@@ -607,7 +656,9 @@ function exportBuffsBox(): string {
   return `<h4>Beim Export aktiv</h4>
     <p class="hint">Du musst vor dem Export keine Buffs mehr entfernen: Grundwerte und Gear werden ohne Buffs übernommen.
     ${names.length ? `Erkannt: <b>${esc(names.join(', '))}</b>.` : 'Keine Buffs erkannt.'}
-    ${eb.unknown.length ? ` <span class="warn">Unbekannt (wirken nicht in der Sim): ${esc(eb.unknown.join(', '))}</span>` : ''}</p>
+    ${eb.unknown.length ? (eb.totals.length && eb.totals.every((t) => t.ok)
+      ? ` Ohne Einfluss auf deine Werte: ${esc(eb.unknown.join(', '))}.`
+      : ` <span class="warn">Unbekannt (wirken nicht in der Sim): ${esc(eb.unknown.join(', '))}</span>`) : ''}</p>
     ${names.length ? '<button id="take-export-buffs">Diese Buffs zur Sim hinzufügen</button>' : ''}
     ${totals}`;
 }
@@ -708,6 +759,26 @@ function onInput(e: Event) {
   if (id === 'enc-forest') { s.forest = el.checked; return changed(); }
   if (id === 'acc') { state.accuracy = Number(el.value); return changed(); }
   if (id === 'p-level') { p.level = Math.min(60, Math.max(1, Math.round(numVal(el) ?? p.level))); return changed({ controls: true }); }
+  if (id === 'p-spec') {
+    const spec = el.value as Spec;
+    if ((p.spec ?? 'enhancement') === spec) return;
+    const cur = p.talents;
+    p.talents = state.otherTalents ?? (spec === 'elemental' ? { ...ELE_DEFAULT_TALENTS } : {});
+    state.otherTalents = cur;
+    p.spec = spec;
+    delete p.rotation;
+    talentTree = spec;
+    return changed({ controls: true });
+  }
+  if (id.startsWith('ele-')) {
+    const o = (p.ele ??= {});
+    if (id === 'ele-lm') o.lmSpell = el.value as 'chainLightning' | 'lightningBolt';
+    if (id === 'ele-clmin') o.clMinMana = Math.min(1, Math.max(0, (numVal(el) ?? 0) / 100));
+    if (id === 'ele-down') o.downrankBelow = Math.min(1, Math.max(0, (numVal(el) ?? 0) / 100));
+    if (id === 'ele-fs') o.flameShock = el.checked;
+    if (id === 'ele-searing') o.searingTotem = el.checked;
+    return changed();
+  }
   if (id === 'p-race') { p.race = el.value as Race; return changed(); }
   if (id === 'p-imbue') { p.imbue = el.value as Imbue; return changed(); }
   if (id === 'p-ppm') { p.weaponProcPpm = Math.max(0, numVal(el) ?? 1); return changed(); }
@@ -786,8 +857,9 @@ function onClick(e: Event) {
       return void heavy<GearOptResult>('gear', { type: 'gear', profile: state.profile, enc, iter, equipped: state.equipped, pool: state.bagItems, extra: state.extra, max: isMax() }, (r) => { gearRes = r; });
     }
     case 'up-go': {
-      const iw: ItemWeights | undefined = weights ? Object.fromEntries(weights.weights.map((w) => [w.stat, Math.max(0, w.perAp)])) : undefined;
-      const dpsPerAp = weights?.weights.find((w) => w.stat === 'ap')?.dpsPerPoint;
+      const wsel = weights && lastSum ? (weightProfiles(simProfile(), enc, lastSum.stats, weights).find((x) => x.id === (state.wprof ?? 'pvpLeveln'))?.weights ?? weights.weights) : weights?.weights;
+      const iw: ItemWeights | undefined = wsel ? Object.fromEntries(wsel.map((w) => [w.stat, Math.max(0, w.perAp)])) : undefined;
+      const dpsPerAp = weights ? refDpsPerPoint(weights.weights) : undefined;
       const race = state.profile.race;
       const faction = race === 'dwarf' ? 'alliance' as const : race === 'skyborne' ? undefined : 'horde' as const;
       return void heavy<UpgradeResult>('up', {
@@ -850,6 +922,7 @@ function start() {
   document.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === 'tl-all') { timelineAll = el.checked; renderTimeline(); }
+    if (el.id === 'wprof') { state.wprof = el.value; save(); renderResults(); }
   });
   panel.addEventListener('contextmenu', (e) => {
     const b = (e.target as HTMLElement).closest('button[data-tal]') as HTMLButtonElement | null;
@@ -867,7 +940,8 @@ function start() {
   // Gespeicherte Rang-IDs (strengthOfEarth3) auf den Buff ohne Rang umstellen
   state.profile.buffs = [...new Set(state.profile.buffs.map((id) => rankedKey(id) ?? id))];
   if (!(state as { accV?: number }).accV) { state.accuracy = MAX_ACC; (state as { accV?: number }).accV = 2; save(); }
-  for (const id of [...state.profile.rotation ?? []]) if (!ALL_ABILITIES.includes(id as never)) delete state.profile.rotation;
+  for (const id of [...state.profile.rotation ?? []]) if (!(isEle() ? (ELE_DEFAULT_ROTATION as string[]) : (ALL_ABILITIES as string[])).includes(id)) delete state.profile.rotation;
+  if (isEle()) talentTree = 'elemental';
   renderControls();
   renderResults();
   runSim();

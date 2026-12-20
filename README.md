@@ -34,7 +34,7 @@ npm test
 `src/data/loot.json` enthält alle Dungeons (und Raids) von WoW: Forever mit Bossen, Flügeln, Dungeon-Quests und
 2.787 ausrüstbaren Items (Slot, Typ, Werte, Level-Voraussetzung). Quelle ist die Datenbank des Addons
 [Forever Loot](https://github.com/eelliott4517/forever-loot) (Wowhead-Forever-Datenbank, wowtbc.gg, warcraft.wiki.gg,
-Stand 2026-11-21). Jedes Item trägt seine Herkunft: `forever`, `forever-neu` (von Forever hinzugefügt),
+Stand 2026-12-11, mit Item-Rüstung). Jedes Item trägt seine Herkunft: `forever`, `forever-neu` (von Forever hinzugefügt),
 `classic` (nur Classic-Daten, in Forever evtl. ersetzt) oder `forever-unbestätigt`.
 
 ```bash
@@ -61,6 +61,27 @@ npm run build:web   # erzeugt dist/enhsim.html (eine Datei, im Browser öffnen)
 Export einfügen, Kampf, Talente, Gear und Buffs einstellen; DPS wird bei jeder Änderung neu
 gerechnet (Web Worker). Dazu Stat Weights, Caps gegen den gewählten Gegner, Rotationssuche und
 „Bestes Gear aus Taschen“ (Addon 0.4 exportiert Taschen und, nach einmal Bank öffnen, die Bank).
+
+## Ausdauer und Rüstung (Gewichte-Profile)
+
+Die DPS-Sim kennt kein Sterben, deshalb werden Ausdauer und Rüstung hergeleitet (`src/survival.ts`) und in AP angegeben.
+Die Stat Weights gibt es in drei Profilen, das Addon speichert alle und schaltet mit `/enhsim profil` oder dem
+Profil-Knopf im Fenster um; die Tooltips nutzen das aktive Profil.
+
+| Profil | Ausdauer | Rüstung |
+|---|---|---|
+| PvE | 0 | kürzere Esspause beim Questen (Boss/Raid: 0) |
+| PvP-Leveln | 20 % des Duellwerts | Esspause + 20 % des Duellwerts |
+| PvP-Set | Duellwert | Duellwert |
+
+- **Esspause:** pro Mob vergeht `t · (1 + m·(1−DR)/h)` (Kampfzeit t, Mob-DPS m, Essen h HP/s). AP verkürzt t, Rüstung senkt 1−DR.
+  Ausdauer ändert den Durchsatz nicht, ein größerer Lebensbalken muss genauso lange aufgefüllt werden.
+- **Duellwert:** wer zuerst stirbt, verliert, also sind 1 % mehr effektive HP so viel wert wie 1 % mehr DPS.
+  Rüstung wirkt dabei nur auf den physischen Anteil der Gegner (Annahme 55 %). Resilienz bleibt außen vor.
+- HP und Rüstung kommen aus dem Export (HP-Buffs wie Warchief's Blessing herausgerechnet), Item-Rüstung aus den Tooltips.
+
+Mike, Level 55 (2625 HP, 1693 Rüstung, Questen): PvE 0 / 0,17 AP, PvP-Leveln 2,4 / 0,21 AP, PvP-Set 12 / 0,23 AP
+(Ausdauer / Rüstung je Punkt).
 
 ## Daten aus dem Spiel holen
 
@@ -94,6 +115,10 @@ Forever auf Level 60 mit den Spieldaten von Build 1.60.1.71139 und belegt Mechan
 (`docs/evidence/EV-*.md`). Übernommen (jeweils mit Quelle im Code):
 
 - Proc-Raten je Item (`src/data/procRates.json`, erzeugt mit `tools/build-proc-rates.ts`), z. B. Gatorbite Axe 1,2/min
+- Set-Boni aller Sets, die ein Schamane tragen kann (`src/data/itemSets.json`, erzeugt mit
+  `node tools/build-item-sets.ts <pfad/zu/wowsims-forever>`, übersetzt in `src/sets.ts`): feste Werte, Procs mit
+  gemessenen Raten und Auslösern (z. B. The Furious Storm 1/min auf weiße Schläge und Zauber mit Manakosten,
+  EV-0144), Stormstrike-Abklingzeit, Shock-Krit, Schaden gegen Gegnertypen
 - Windfury Weapon: 1,5 s interne Abklingzeit; Windfury-Treffer setzen den Schwungtimer nicht zurück
 - Windfury Totem Rang 1 und 2 geben im Spiel keine Extra-AP (EV-0002)
 - Flurry: Schläge (auch verfehlte) und Windfury-Weapon-Treffer verbrauchen Ladungen, höchstens eine pro 0,5 s (EV-0010)
@@ -112,7 +137,8 @@ src/stats.ts   Charakterwerte aus Level, Rasse, Gear, Buffs, Talenten
 src/sim.ts     Kampfsimulation und Rotation
 src/weights.ts Stat Weights
 src/upgrades.ts Gear-Upgrades aus Dungeon-Loot
-tools/         build-loot.ts: Lootdatenbank erzeugen
+src/sets.ts    Set-Boni (Teile zählen, Effekte in Werte/Procs/Modifikatoren übersetzen)
+tools/         build-loot.ts: Lootdatenbank erzeugen; build-item-sets.ts: Set-Boni aus wowsims
 src/optimize.ts Rotationsoptimierer
 src/import.ts  Addon-Export -> Profil
 addon/         WoW-Addon EnhSimExport

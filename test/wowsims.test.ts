@@ -6,9 +6,12 @@ import { maelstromPpm, normalizedSpeed } from '../src/sim.ts';
 import { spiritRegen } from '../src/stats.ts';
 
 test('Abgleich wowsims/forever: Proc-Raten je Item', () => {
-  assert.equal(itemProcRate(17730)?.ppm, 1.2); // Gatorbite Axe, gemessen (EV-0003)
-  const procs = applyItemRate([{ text: 'x', ppm: undefined as number | undefined }], 17730, 3.2);
-  assert.equal(procs[0].ppm, 1.2);
+  assert.equal(itemProcRate(647)?.ppm, 1.05); // Destiny, aus wowsims
+  // Gatorbite Axe: wowsims 1,2 PPM (EV-0003), Mikes Kampflog 2026-12-20 zeigt 2,07 PPM und hat Vorrang
+  assert.equal(itemProcRate(17730)?.ppm, 2.07);
+  const procs = applyItemRate([{ text: 'x', ppm: undefined as number | undefined, rateSource: undefined as string | undefined }], 17730, 3.2);
+  assert.equal(procs[0].ppm, 2.07);
+  assert.equal(procs[0].rateSource, 'Kampflog 2026-12-20');
   // Benutzen-Effekte behalten ihre eigene Rate
   const use = applyItemRate([{ text: 'Use', ppm: 0.5, use: true }], 17730, 3.2);
   assert.equal(use[0].ppm, 0.5);

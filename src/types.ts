@@ -33,11 +33,13 @@ export interface Stats {
   expertise: number;
   /** Nahkampftempo in % (z. B. Benutzen-Effekte, gemittelt) */
   haste: number;
+  /** Rüstung von Items (Grundrüstung und Bonusrüstung), nur für die Überlebenswerte */
+  armor: number;
 }
 
 export const EMPTY_STATS: Stats = {
   str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
-  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0,
+  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0, armor: 0,
 };
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
@@ -62,10 +64,50 @@ export interface WeaponProc {
   use?: boolean;
   /** Herkunft der Rate */
   rateSource?: string;
+  /** Auslöser; leer = jeder Nahkampftreffer */
+  on?: ProcTrigger[];
+  /** Interne Abklingzeit in s */
+  icd?: number;
 }
 
+/**
+ * Wodurch ein Proc ausgelöst wird: weißer Schlag, Fähigkeit (Stormstrike), Windfury-Weapon-Treffer,
+ * Windfury-Totem-Treffer, Zauber mit Manakosten oder getroffen werden. Ohne Angabe: jeder Nahkampftreffer.
+ */
+export type ProcTrigger = 'white' | 'ability' | 'wfWeapon' | 'wfTotem' | 'cast' | 'struck';
+
 /** „Chance on hit“-Buff (Tempo/AP/Werte auf Zeit), wird im Kampf gewürfelt */
-export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number; ppm?: number; chance?: number; use?: boolean; rateSource?: string }
+export interface ProcBuff {
+  text: string;
+  stats: Partial<Stats>;
+  duration: number;
+  ppm?: number;
+  chance?: number;
+  use?: boolean;
+  rateSource?: string;
+  /** Auslöser; leer = jeder Nahkampftreffer */
+  on?: ProcTrigger[];
+  /** Nur diese Zauber lösen aus (bei on: cast) */
+  castSpells?: ('lightningBolt' | 'shock')[];
+  /** Interne Abklingzeit in s */
+  icd?: number;
+  /** Sofort-Mana statt Werte-Buff */
+  mana?: number;
+}
+
+/** Modifikatoren aus Set-Boni, die keine Werte sind */
+export interface SetMods {
+  /** Stormstrike-Abklingzeit in s (negativ = kürzer) */
+  stormstrikeCd?: number;
+  /** Zaubertempo in % */
+  spellHaste?: number;
+  /** Zusätzliche Krit-Chance in % je Zauber */
+  spellCritBonus?: Partial<Record<'lightningBolt' | 'earthShock' | 'flameShock', number>>;
+  /** Schaden gegen Gegnertyp in % */
+  damageVs?: Partial<Record<CreatureType, number>>;
+  /** Anteil der Mana-Regeneration, der beim Zaubern weiterläuft, in % */
+  castRegen?: number;
+}
 
 export interface Weapon {
   min: number;
@@ -77,14 +119,36 @@ export interface Weapon {
 }
 
 export type KnownRankKey =
-  | 'earthShock' | 'flameShock' | 'lightningBolt' | 'lightningShield' | 'searingTotem' | 'fireNova'
+  | 'earthShock' | 'flameShock' | 'lightningBolt' | 'chainLightning' | 'lightningShield' | 'searingTotem' | 'fireNova'
   | 'rockbiter' | 'windfuryWeapon' | 'windfuryTotem' | 'flametongue'
   | 'strengthOfEarth' | 'graceOfAir' | 'manaSpring';
 
 export type Imbue = 'none' | 'rockbiter' | 'flametongue' | 'windfury';
 
+export type Spec = 'enhancement' | 'elemental';
+
+/** Einstellungen der Elementar-Rotation */
+export interface EleOptions {
+  /** Chain Lightning außerhalb von Lightning Mastery nutzen, solange Mana über diesem Anteil (0..1); 0 = immer, 1 = nie */
+  clMinMana?: number;
+  /** In Lightning Mastery: 'chainLightning' spammen (keine Abklingzeit) oder 'lightningBolt' */
+  lmSpell?: 'chainLightning' | 'lightningBolt';
+  /** Flame Shock aufrechterhalten */
+  flameShock?: boolean;
+  /** Searing Totem stellen */
+  searingTotem?: boolean;
+  /** Unter diesem Mana-Anteil (0..1) Lightning Bolt zwei Ränge tiefer zaubern; 0 = aus */
+  downrankBelow?: number;
+}
+
 export interface Profile {
   name?: string;
+  /** Spezialisierung: Verstärkung (Nahkampf, Standard) oder Elementar (Zauber aus der Distanz) */
+  spec?: Spec;
+  /** Nur Elementar: Rotationseinstellungen */
+  ele?: EleOptions;
+  /** Flacher Bonusschaden auf Lightning Bolt und Chain Lightning (Totem of the Storm: 33) */
+  lightningBonus?: number;
   level: number;
   race: Race;
   /** Optional: nackte Grundwerte aus dem Spiel (Addon-Export). Überschreibt die geschätzte Tabelle. */
@@ -115,6 +179,17 @@ export interface Profile {
   pullWithLightningBolt?: boolean;
   /** Proc-Buffs von Waffe, Schmuck und Rüstung (Tempo/AP/Werte auf Zeit), werden im Kampf gewürfelt */
   procBuffs?: ProcBuff[];
+  /** Angelegte Teile je Item-Set (Set-ID -> Anzahl); die Boni rechnet src/sets.ts ein */
+  itemSets?: Record<string, number>;
+  /** Modifikatoren aus Set-Boni (von withSetBonuses gesetzt) */
+  setMods?: SetMods;
+  /** Ausweichen/Parieren in % laut Charakterbogen (Export). Wichtig für Improved Stormstrike (Reset bei Ausweichen/Parieren). */
+  avoidance?: { dodge: number; parry: number };
+  /**
+   * Für Ausdauer-/Rüstungs-Gewichte (aus dem Export): Lebenspunkte ohne Ausdauer
+   * (HP − 10 · Ausdauer, ohne HP-Buffs) und Rüstung, die nicht von Items oder Beweglichkeit kommt.
+   */
+  survival?: { baseHealth: number; extraArmor: number };
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';
@@ -155,6 +230,8 @@ export interface Encounter {
   drinkManaPerSec?: number;
   /** Raid-Instanz: Weltbuffs wirken nicht */
   raid?: boolean;
+  /** Curse of the Elements auf dem Ziel (Forever, Spieldaten 1311680): alle Magieschulen +10 % Schaden, Resistenzen -75 */
+  curseOfElements?: boolean;
   /** Gegnertyp (für Items wie „+X gegen Untote“) */
   creatureType?: CreatureType;
   /** Kampf in Wald-/Graslandgebiet (Forever-Items mit verdreifachtem Effekt) */

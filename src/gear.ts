@@ -5,6 +5,7 @@
 import { handledEffectTexts, parseConditional, parseProcBuffs, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
 import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
 import { applyItemRate } from './data/procRates.ts';
+import { countSetPieces, setOfItem } from './sets.ts';
 import { simulate } from './sim.ts';
 import type { ConditionalStats, CostKey, Encounter, Profile, Stats, Weapon, WeaponProc } from './types.ts';
 
@@ -194,6 +195,8 @@ export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | 
 /** Effekte eines gespeicherten Items neu einlesen (nach Parser-Updates). */
 export function refreshItem(it: GearItem): void {
   if (!it.tooltip) return;
+  // Ältere gespeicherte Items: Rüstung aus dem Tooltip nachtragen
+  if (it.stats.armor === undefined) { const a = parseItemTooltip(it.tooltip).armor; if (a) it.stats.armor = a; }
   if (it.weapon) { const p = applyItemRate(parseProcs(it.tooltip), it.itemId, it.weapon.speed); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
   const fx = itemEffects(it.tooltip, it.weapon, it.itemId);
   it.unmodeled = fx.unmodeled;
@@ -231,11 +234,16 @@ export function applyGear(profile: Profile, eq: Equipped, extra: Partial<Stats> 
   const costReduction: Partial<Record<CostKey, number>> = {};
   for (const it of items) for (const [k, v] of Object.entries(it.costReduction ?? {}) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
   const out: Profile = { ...profile, gear, weapon };
+  // Set-Boni: Teile je Set aus den Item-IDs, eingerechnet in computeStats/Sim (src/sets.ts)
+  const itemSets = countSetPieces(items.map((it) => it.itemId));
+  if (Object.values(itemSets).some((n) => n >= 2)) out.itemSets = itemSets; else delete out.itemSets;
   if (conditional.length) out.conditional = conditional; else delete out.conditional;
   if (procBuffs.length) out.procBuffs = procBuffs; else delete out.procBuffs;
   if (Object.keys(costReduction).length) out.costReduction = costReduction; else delete out.costReduction;
   return out;
 }
+
+const it2h = (items: (GearItem | undefined)[]) => items.some((it) => it?.kind === 'twoHand');
 
 const sig = (eq: Equipped) => GEAR_SLOTS.map((s) => eq[s]?.key ?? '').join('|');
 
@@ -320,6 +328,32 @@ export function optimizeGear(
   }
 
   const put = (eq: Equipped, s: GearSlot, it: GearItem | undefined) => { if (it) eq[s] = it; else delete eq[s]; };
+
+  // Set-Boni wirken erst ab mehreren Teilen; Slot für Slot findet die Suche sie nicht. Darum je Set eine
+  // Gruppe, die alle verfügbaren Teile auf einmal anlegt (danach verfeinert die normale Suche).
+  const slotsOf: Partial<Record<ItemKind, GearSlot[]>> = {
+    head: ['head'], neck: ['neck'], shoulder: ['shoulder'], back: ['back'], chest: ['chest'], wrist: ['wrist'], hands: ['hands'],
+    waist: ['waist'], legs: ['legs'], feet: ['feet'], finger: ['finger1', 'finger2'], trinket: ['trinket1', 'trinket2'],
+    twoHand: ['mainHand'], oneHand: ['mainHand'], offHand: ['offHand'], relic: ['ranged'],
+  };
+  const bySet = new Map<number, GearItem[]>();
+  for (const it of uniqueItems) {
+    const sid = setOfItem(it.itemId);
+    if (sid !== undefined) bySet.set(sid, [...(bySet.get(sid) ?? []), it]);
+  }
+  for (const pieces of bySet.values()) {
+    if (new Set(pieces.map((p) => p.itemId)).size < 2) continue;
+    const slots: GearSlot[] = [];
+    const opt: (GearItem | undefined)[] = [];
+    for (const it of pieces) {
+      const free = (slotsOf[it.kind] ?? []).find((sl) => !slots.includes(sl));
+      if (!free || opt.some((o) => o?.itemId === it.itemId)) continue;
+      slots.push(free);
+      opt.push(it);
+    }
+    if (it2h(opt) && !slots.includes('offHand')) { slots.push('offHand'); opt.push(undefined); }
+    groups.push({ slots, options: [opt] });
+  }
   let best: Equipped = { ...current };
   let bestScore = score(best);
   for (let pass = 0; pass < 4; pass++) {
