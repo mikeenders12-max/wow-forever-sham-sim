@@ -173,6 +173,26 @@ Raidboss +3 193,1 → 185,6 (−3,9 %, fast nur durch die Level-Resistenz auf Za
 | Benutzen-Schaden | sofort und bei jeder Abklingzeit | ✅ Logik | nach Fix 4 |
 | „Verdreifacht in Wald und Grasland“ | nur wenn Gebiet „Wald“ gewählt | ✅ | |
 
+### Set-Boni
+
+Quelle: wowsims/forever (Set-Mitglieder, Boni je Teilezahl, Spell-Effekte und gemessene Proc-Raten), erzeugt mit
+`tools/build-item-sets.ts` nach `src/data/itemSets.json`, übersetzt in `src/sets.ts`. Die Teile zählt die Sim aus den
+Item-IDs des angelegten Gears; im Gear-Tab steht je aktivem Bonus, ob er eingerechnet ist (✓) oder warum nicht.
+
+| Mechanik | Wert | Stufe | Bemerkung |
+|---|---|---|---|
+| Feste Werte (AP, Zaubermacht, Hit, Crit, Tempo, Mana/5, Attribute, Rating) | aus den Spieldaten | 📊 / Spieldaten | 73 Sets, die ein Schamane tragen kann |
+| The Furious Storm (Five Thunders 4P, The Elements 5P) | 1 Proc/min, +65 Zaubermacht 10 s | 📊 EV-0144 | Auslöser: weißer Schlag (nach Waffentempo) und Zauber mit Manakosten (nach Zauberzeit, mind. 1,5 s); nie Stormstrike, Windfury oder kostenlose Zauber |
+| Spiritcaller's Rage | 2P +1 % Nahkampf- und Zaubertempo, 4P +24 AP (+36 gegen Elementare), 5P Stormstrike −0,5 s | Spieldaten | |
+| Bloodmail Regalia 3P | 10,7 % je weißem Schlag und Windfury-Weapon-Treffer, Blutung 70 über 10 s | 📊 EV-0167 | |
+| The Gladiator 4P | 7,2 % je Nahkampftreffer, +5 % Tempo 10 s | 📊 beobachtet | |
+| Shock-Krit (PvP-Sets) | +2 % Krit für Earth Shock und Flame Shock | Spieldaten | |
+| Schaden gegen Gegnertyp (z. B. Untote +2 %) | nur wenn der Gegnertyp gewählt ist | Spieldaten | |
+| Regeneration beim Zaubern (Green Dragon Mail 3P) | +15 % der Geist-Regeneration in der 5-Sekunden-Regel | Spieldaten | |
+| Boni, die nur beim Getroffenwerden auslösen | nicht simuliert | – | im Bosskampf trifft dich der Boss nicht |
+| Boni für Zauber außerhalb der Enhancement-Rotation (Chain Heal, Frost Shock, Chain Lightning …) | ohne Wirkung | – | |
+| Sets ohne Boni in wowsims (z. B. Primal Batskin, Bloodvine Garb) | nicht simuliert, wird angezeigt | 🔴 | |
+
 ### Buffs und Verbrauchsgüter
 
 | Mechanik | Wert | Stufe |

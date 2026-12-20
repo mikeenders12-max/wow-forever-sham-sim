@@ -3,6 +3,7 @@
  * Ergebnisse, Stat Weights, Caps, Rotation und Gear-Optimierer anzeigen.
  * Gerechnet wird in einem Web Worker, damit die Seite flüssig bleibt.
  */
+import { countSetPieces, setBonuses } from '../sets.ts';
 import defaultExport from '../../test/fixtures/export-troll-52-v2.json' with { type: 'json' };
 import { attackTable, spellHitChance } from '../combat.ts';
 import { TALENT_LAYOUT } from '../data/talentLayout.ts';
@@ -512,6 +513,16 @@ function itemOptions(slot: GearSlot): GearItem[] {
   return all.filter((it) => slotsFor(it.kind).includes(slot) && !seen.has(it.key) && seen.add(it.key));
 }
 
+/** Aktive Set-Boni des angelegten Gears, mit Hinweis, was simuliert wird */
+function setBonusBox(): string {
+  const pieces = countSetPieces(Object.values(state.equipped).map((it) => it?.itemId));
+  const r = setBonuses(pieces);
+  if (!r.active.length) return '';
+  return `<h4>Set-Boni</h4>${r.active.map((a) => `<p class="setb"><b>${esc(a.name)}</b> (${a.pieces} Teile)<br>${a.bonuses.map((b) =>
+    `<span class="${b.modeled ? 'ok' : b.note && /nicht simuliert|nicht umgesetzt|nicht hinterlegt|getroffen/.test(b.note) ? 'warn' : 'hint'}">${b.pieces ? `(${b.pieces}) ` : ''}${esc(b.text)}${b.modeled ? ' ✓' : ` – ${esc(b.note ?? '')}`}</span>`).join('<br>')}</p>`).join('')}
+    <p class="hint">Set-Boni aus wowsims/forever (Spieldaten und gemessene Proc-Raten). ✓ = in der Sim eingerechnet.</p>`;
+}
+
 function tabGear(): string {
   const g = gearRes;
   const bagCount = state.bagItems.length;
@@ -533,6 +544,7 @@ function tabGear(): string {
         <select data-slot="${slot}"><option value="">– leer –</option>${opts.map((it) => `<option value="${esc(it.key)}" ${it.key === cur?.key ? 'selected' : ''} ${it.unusable ? 'disabled' : ''}>${esc(it.name)}${it.where === 'bank' ? ' (Bank)' : it.where === 'bag' ? ' (Tasche)' : it.where === 'manual' ? ' (eigenes)' : ''}${it.unusable ? ` – ${esc(it.unusable)}` : ''}</option>`).join('')}</select></div>
         <small>${esc(statLine(cur?.stats ?? {}))}${cur?.weapon ? ` · ${cur.weapon.min}-${cur.weapon.max} / ${fmt(cur.weapon.speed, 2)}` : ''}${cur && (cur.procs?.length || cur.uses?.length || cur.procBuffs?.length || cur.weapon?.procs?.length) ? ` · <span class="ok" title="${esc([...(cur.weapon?.procs ?? []), ...(cur.procs ?? []), ...(cur.uses ?? []), ...(cur.procBuffs ?? [])].map((x) => x.text + ('rateSource' in x && x.rateSource ? ` [${x.ppm !== undefined ? fmt(x.ppm, 2) + ' Procs/min' : Math.round((x.chance ?? 0) * 100) + ' % je Treffer'}, ${x.rateSource}]` : '')).join('\n'))}">Effekt simuliert</span>` : ''}${cur?.unmodeled.length ? ` · <span class="warn" title="${esc(cur.unmodeled.join('\n'))}">Effekt nicht simuliert</span>` : ''}</small></td></tr>`;
     }).join('')}</tbody></table></div>
+    ${setBonusBox()}
     ${num('p-ppm', 'Waffen-Procs pro Minute („Chance on hit“)', state.profile.weaponProcPpm ?? 1, 'min="0" max="10" step="0.1"')}
     <p class="hint">Forever nennt keine Proc-Raten. 1,0 pro Minute ist die übliche Classic-Annahme. Schaden-Procs (Blutung, Schattenblitz, Gift) werden simuliert, Heilung und Debuffs nicht.</p>
     <h4>Item von Hand hinzufügen</h4>

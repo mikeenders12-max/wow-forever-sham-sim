@@ -62,10 +62,50 @@ export interface WeaponProc {
   use?: boolean;
   /** Herkunft der Rate */
   rateSource?: string;
+  /** Auslöser; leer = jeder Nahkampftreffer */
+  on?: ProcTrigger[];
+  /** Interne Abklingzeit in s */
+  icd?: number;
 }
 
+/**
+ * Wodurch ein Proc ausgelöst wird: weißer Schlag, Fähigkeit (Stormstrike), Windfury-Weapon-Treffer,
+ * Windfury-Totem-Treffer, Zauber mit Manakosten oder getroffen werden. Ohne Angabe: jeder Nahkampftreffer.
+ */
+export type ProcTrigger = 'white' | 'ability' | 'wfWeapon' | 'wfTotem' | 'cast' | 'struck';
+
 /** „Chance on hit“-Buff (Tempo/AP/Werte auf Zeit), wird im Kampf gewürfelt */
-export interface ProcBuff { text: string; stats: Partial<Stats>; duration: number; ppm?: number; chance?: number; use?: boolean; rateSource?: string }
+export interface ProcBuff {
+  text: string;
+  stats: Partial<Stats>;
+  duration: number;
+  ppm?: number;
+  chance?: number;
+  use?: boolean;
+  rateSource?: string;
+  /** Auslöser; leer = jeder Nahkampftreffer */
+  on?: ProcTrigger[];
+  /** Nur diese Zauber lösen aus (bei on: cast) */
+  castSpells?: ('lightningBolt' | 'shock')[];
+  /** Interne Abklingzeit in s */
+  icd?: number;
+  /** Sofort-Mana statt Werte-Buff */
+  mana?: number;
+}
+
+/** Modifikatoren aus Set-Boni, die keine Werte sind */
+export interface SetMods {
+  /** Stormstrike-Abklingzeit in s (negativ = kürzer) */
+  stormstrikeCd?: number;
+  /** Zaubertempo in % */
+  spellHaste?: number;
+  /** Zusätzliche Krit-Chance in % je Zauber */
+  spellCritBonus?: Partial<Record<'lightningBolt' | 'earthShock' | 'flameShock', number>>;
+  /** Schaden gegen Gegnertyp in % */
+  damageVs?: Partial<Record<CreatureType, number>>;
+  /** Anteil der Mana-Regeneration, der beim Zaubern weiterläuft, in % */
+  castRegen?: number;
+}
 
 export interface Weapon {
   min: number;
@@ -115,6 +155,10 @@ export interface Profile {
   pullWithLightningBolt?: boolean;
   /** Proc-Buffs von Waffe, Schmuck und Rüstung (Tempo/AP/Werte auf Zeit), werden im Kampf gewürfelt */
   procBuffs?: ProcBuff[];
+  /** Angelegte Teile je Item-Set (Set-ID -> Anzahl); die Boni rechnet src/sets.ts ein */
+  itemSets?: Record<string, number>;
+  /** Modifikatoren aus Set-Boni (von withSetBonuses gesetzt) */
+  setMods?: SetMods;
 }
 
 export type EncounterKind = 'mob' | 'elite' | 'boss';

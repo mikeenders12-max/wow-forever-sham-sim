@@ -1,3 +1,4 @@
+import { withSetBonuses } from './sets.ts';
 import { CONSUMABLES, WINDFURY_TOTEM, rankedKey, resolveBuff, type BuffDef } from './data/buffs.ts';
 import {
   BASE_MANA, COMBAT_CONSTANTS as C, FLAMETONGUE, RACE_MODS, ROCKBITER, SHAMAN_BASE, TALENTS,
@@ -166,7 +167,8 @@ export function validateTalents(profile: Profile): string[] {
   return warnings;
 }
 
-export function computeStats(profile: Profile, enc?: Pick<Encounter, 'raid' | 'creatureType' | 'forest'>): { stats: CharStats; warnings: string[] } {
+export function computeStats(profileIn: Profile, enc?: Pick<Encounter, 'raid' | 'creatureType' | 'forest'>): { stats: CharStats; warnings: string[] } {
+  const profile = withSetBonuses(profileIn);
   const lvl = profile.level;
   const tal = (id: string) => profile.talents[id] ?? 0;
   const kr = profile.knownRanks ?? {};

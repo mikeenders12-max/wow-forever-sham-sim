@@ -94,6 +94,10 @@ Forever auf Level 60 mit den Spieldaten von Build 1.60.1.71139 und belegt Mechan
 (`docs/evidence/EV-*.md`). Übernommen (jeweils mit Quelle im Code):
 
 - Proc-Raten je Item (`src/data/procRates.json`, erzeugt mit `tools/build-proc-rates.ts`), z. B. Gatorbite Axe 1,2/min
+- Set-Boni aller Sets, die ein Schamane tragen kann (`src/data/itemSets.json`, erzeugt mit
+  `node tools/build-item-sets.ts <pfad/zu/wowsims-forever>`, übersetzt in `src/sets.ts`): feste Werte, Procs mit
+  gemessenen Raten und Auslösern (z. B. The Furious Storm 1/min auf weiße Schläge und Zauber mit Manakosten,
+  EV-0144), Stormstrike-Abklingzeit, Shock-Krit, Schaden gegen Gegnertypen
 - Windfury Weapon: 1,5 s interne Abklingzeit; Windfury-Treffer setzen den Schwungtimer nicht zurück
 - Windfury Totem Rang 1 und 2 geben im Spiel keine Extra-AP (EV-0002)
 - Flurry: Schläge (auch verfehlte) und Windfury-Weapon-Treffer verbrauchen Ladungen, höchstens eine pro 0,5 s (EV-0010)
@@ -112,7 +116,8 @@ src/stats.ts   Charakterwerte aus Level, Rasse, Gear, Buffs, Talenten
 src/sim.ts     Kampfsimulation und Rotation
 src/weights.ts Stat Weights
 src/upgrades.ts Gear-Upgrades aus Dungeon-Loot
-tools/         build-loot.ts: Lootdatenbank erzeugen
+src/sets.ts    Set-Boni (Teile zählen, Effekte in Werte/Procs/Modifikatoren übersetzen)
+tools/         build-loot.ts: Lootdatenbank erzeugen; build-item-sets.ts: Set-Boni aus wowsims
 src/optimize.ts Rotationsoptimierer
 src/import.ts  Addon-Export -> Profil
 addon/         WoW-Addon EnhSimExport
