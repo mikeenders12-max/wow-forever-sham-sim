@@ -199,6 +199,7 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Zauberkrit-Schaden | 150 %, mit Elemental Fury 5/5 200 % | 🟡 / 📜 | Elemental Fury aus den Spieldaten |
 | Level-Resistenz | 8 je Level über dir, Ø 0,75·R/(5·Level) | 🟡 | Curse of the Elements (−75 Resistenz) hebt sie auf |
 | Curse of the Elements (Forever) | alle Magieschulen +10 %, Resistenz −75 | 📜 | Spieldaten 1311680, auch Natur (anders als Classic) |
+| Zauberdurchschlag (Spell Pierce) | senkt die Level-Resistenz, darüber hinaus Bonus x/(x+8·Level+19), unter 1 % nichts | 📊 EV-0142 | wowsims, auf Level 60 belegt |
 | Koeffizient Earth Shock / Frost Shock | 0,386 | 📜 | Spieldaten |
 | Koeffizient Flame Shock | 0,214 direkt, 0,10 je Tick (4 Ticks, mit Call of Flame 3/3 sieben) | 📜 | Spieldaten |
 | Koeffizient Lightning Bolt / Chain Lightning | 0,714, auch niedrige Ränge ohne Abzug | 📜 📊 | EV-0246 |
@@ -253,6 +254,11 @@ hier als +0,56 % Krit für 20 s), Enchant „Arcanum of Rapidity“ und „Minor
 | Proc-Raten bekannter Items | 204 Items aus wowsims/forever; eigene Kampflog-Messungen haben Vorrang | 📊 | Gatorbite Axe: wowsims 1,2/min, dein Kampflog 2026-12-20 **2,07/min** (58 Procs auf 525 Treffer) |
 | Proc-Rate unbekannter Items | 1,0 pro Minute (einstellbar) | 🔴 | Classic-Faustregel |
 | Procs lösen aus durch | jeden Nahkampftreffer (Schlag, Stormstrike, Windfury) | 🟡 | |
+| „Chance on harmful spell cast“ | nur Schadenszauber lösen aus, auch kostenlose; ohne Rate im Tooltip nach Zauberzeit | 🔴 | |
+| Fester Zusatzschaden („deal 3 Fire damage“) | bei jedem Nahkampftreffer | 🟡 | |
+| Lebensentzug | zählt als Schattenschaden | 🔴 | |
+| Mehrere DoTs | verschiedene Procs laufen nebeneinander, derselbe Proc erneuert seinen DoT | 🟡 | |
+| „against Undead“ und ähnlich | nur wenn der Gegnertyp gewählt ist | ✅ | |
 | Magie-Procs | können verfehlen, **kritten nie** | 🔴 | |
 | Blutungen | ignorieren Rüstung, verfehlen nicht | 🟡 | |
 | Benutzen-Buffs (Werte) | als Mittelwert über die Abklingzeit | 🟡 | Für AP/Stärke fast exakt |
@@ -268,6 +274,8 @@ Item-IDs des angelegten Gears; im Gear-Tab steht je aktivem Bonus, ob er eingere
 | Mechanik | Wert | Stufe | Bemerkung |
 |---|---|---|---|
 | Feste Werte (AP, Zaubermacht, Hit, Crit, Tempo, Mana/5, Attribute, Rating) | aus den Spieldaten | 📊 / Spieldaten | 73 Sets, die ein Schamane tragen kann |
+| Krit und Hit aus Sets | gelten für Nahkampf und Zauber, jeweils einmal | 🔴 | Ob Set-Krit „mit Nahkampfangriffen“ in Forever auch für Zauber gilt, muss ein Tooltip zeigen |
+| Elementar | dieselben Set-Procs und Sonderboni, Auslöser nur über Zauber | Spieldaten | |
 | The Furious Storm (Five Thunders 4P, The Elements 5P) | 1 Proc/min, +65 Zaubermacht 10 s | 📊 EV-0144 | Auslöser: weißer Schlag (nach Waffentempo) und Zauber mit Manakosten (nach Zauberzeit, mind. 1,5 s); nie Stormstrike, Windfury oder kostenlose Zauber |
 | Spiritcaller's Rage | 2P +1 % Nahkampf- und Zaubertempo, 4P +24 AP (+36 gegen Elementare), 5P Stormstrike −0,5 s | Spieldaten | |
 | Bloodmail Regalia 3P | 10,7 % je weißem Schlag und Windfury-Weapon-Treffer, Blutung 70 über 10 s | 📊 EV-0167 | |
@@ -299,6 +307,8 @@ lohnt ein Blick in den Buff-Tooltip, wenn du sie bekommst.
 | Annahme | Stufe |
 |---|---|
 | 10 Mobs am Stück, 4 s Laufweg, am Ende auf volles Mana trinken | 🔴 |
+| Restzeit eines Mobs (für Flame Shock, Searing Totem, Fire Nova) | aus seinem Leben und dem Schadenstempo beim Mob davor; beim ersten Mob erst nach 2 s bekannt | 🔴 |
+| Stirbt der Mob während eines Zaubers (Elementar) | Zauber bricht ab, ohne Mana oder Abklingzeit zu kosten | 🟡 |
 | Trinkrate nach Level (Classic-Getränke) | 🔴 |
 | Mob schlägt alle 2,0 s und trifft zu 85 % (Lightning Shield, Stormstrike-Reset) | ✅ Kampflog 2026-12-20: 2,0 s, 82,5 % |
 | DPS = Schaden ohne Overkill / Zeit bis zum Kill | ✅ Logik |
@@ -307,7 +317,6 @@ lohnt ein Blick in den Buff-Tooltip, wenn du sie bekommst.
 
 ## 3. Was die Sim bewusst nicht abbildet
 
-- Stormstrike-Reset durch Improved Stormstrike bei eigenem Dodge/Parry (leicht zu deinen Ungunsten)
 - Resistenzen einzelner Mobs gegen Natur/Feuer (nur die Level-Resistenz)
 - Laufwege während des Kampfs, Mob flieht, Adds
 - Zwei Waffen (Dual Wield)

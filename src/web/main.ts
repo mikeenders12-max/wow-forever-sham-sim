@@ -76,7 +76,7 @@ class Runner {
   }
   /** Laufende Aufträge abbrechen (neuer Worker) */
   reset() {
-    if (!this.w) return;
+    if (!this.w || !this.pending.size) return;
     this.w.terminate();
     for (const p of this.pending.values()) p.rej(new Error('abgebrochen'));
     this.pending.clear();
@@ -200,6 +200,8 @@ let rotations: RotationCandidate[] | undefined;
 let gearRes: GearOptResult | undefined;
 let upRes: UpgradeResult | undefined;
 let busy: Record<string, string> = {};
+/** Nummer der letzten Rechnung je Art; ältere Ergebnisse gehören zu einer früheren Einstellung und werden verworfen */
+const heavyRun: Record<string, number> = {};
 let simTimer = 0;
 
 function scheduleSim() {
@@ -230,14 +232,35 @@ function showError(e: unknown) {
   $('#errors').textContent = `Fehler: ${(e as Error)?.message ?? e}`;
 }
 
+/** Laufende Rechnung verwerfen: Ihr Ergebnis passt nicht mehr zur Einstellung. true, wenn eine lief. */
+function dropHeavy(kind: string): boolean {
+  heavyRun[kind] = (heavyRun[kind] ?? 0) + 1;
+  const was = busy[kind] !== undefined;
+  delete busy[kind];
+  return was;
+}
+
+/** Alle laufenden Rechnungen abbrechen */
+function cancelHeavy() {
+  for (const kind of Object.keys(busy)) dropHeavy(kind);
+  heavyRunner.reset();
+}
+
 async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
+  const run = (heavyRun[kind] ?? 0) + 1;
+  heavyRun[kind] = run;
+  const current = () => heavyRun[kind] === run;
   busy[kind] = 'läuft …';
   renderResults();
   if (kind === 'gear' || kind === 'up') renderControls();
   try {
-    const r = await heavyRunner.run<T>(job, (n) => { busy[kind] = n; const el = document.getElementById(`busy-${kind}`); if (el) el.textContent = n; });
+    const r = await heavyRunner.run<T>(job, (n) => { if (!current()) return; busy[kind] = n; const el = document.getElementById(`busy-${kind}`); if (el) el.textContent = n; });
+    if (!current()) return;
     done(r);
-  } catch (e) { showError(e); }
+  } catch (e) {
+    if (!current()) return;
+    showError(e);
+  }
   delete busy[kind];
   renderResults();
   if (kind === 'gear' || kind === 'up') renderControls();
@@ -248,7 +271,7 @@ async function heavy<T>(kind: string, job: Job, done: (r: T) => void) {
 const STAT_LABEL: Record<string, string> = {
   str: 'Stärke', agi: 'Beweglichkeit', sta: 'Ausdauer', int: 'Intelligenz', spi: 'Willenskraft', ap: 'Angriffskraft',
   armor: 'Rüstung', crit: 'Krit 1 %', hit: 'Hit 1 %', spellHit: 'Zauber-Hit 1 %', expertise: 'Expertise 1 %', mp5: 'mp5',
-  spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %', haste: 'Tempo 1 %',
+  spellPower: 'Zauberschaden', natureSpellPower: 'Naturschaden', fireSpellPower: 'Feuerschaden', weaponDps: 'Waffen-DPS', spellCrit: 'Zauberkrit 1 %', spellPen: 'Zauberdurchschlag', haste: 'Tempo 1 %',
 };
 
 const ABILITY_LABEL: Record<string, string> = {
@@ -346,7 +369,7 @@ function renderResults() {
       <h4>Ausdauer und Rüstung je Profil</h4>
       <div class="scroll"><table class="wt"><thead><tr><th>Profil</th><th class="num">Ausdauer</th><th class="num">Rüstung</th><th>Bedeutung</th></tr></thead><tbody>${profs.map((pw) => `
         <tr><th>${esc(pw.name)}</th><td class="num"><b>${g(pw, 'sta')}</b></td><td class="num"><b>${g(pw, 'armor')}</b></td><td><small>${esc(pw.desc)}</small></td></tr>`).join('')}</tbody></table></div>
-      <p class="hint">In AP. Hergeleitet, nicht simuliert: ${fmt(sv.health, 0)} HP (${SURVIVAL_ASSUMPTIONS.hpPerSta} je Ausdauer), ${fmt(sv.armor, 0)} Rüstung. Rüstung kürzt beim Questen die Esspause (Mob ungemindert ${fmt(SURVIVAL_ASSUMPTIONS.mobDpsPerLevel * enc.targetLevel, 0)} DPS). Überleben zählt nach Duell-Regel: 1 % mehr effektive HP = 1 % mehr DPS, Rüstung nur gegen ${fmt(100 * SURVIVAL_ASSUMPTIONS.physShare, 0)} % physische Gegner. Resilienz bleibt außen vor.</p>
+      <p class="hint">In ${isEle() ? 'Zauberschaden' : 'AP'}. Hergeleitet, nicht simuliert: ${fmt(sv.health, 0)} HP (${SURVIVAL_ASSUMPTIONS.hpPerSta} je Ausdauer), ${fmt(sv.armor, 0)} Rüstung. Rüstung kürzt beim Questen die Esspause (Mob ungemindert ${fmt(SURVIVAL_ASSUMPTIONS.mobDpsPerLevel * enc.targetLevel, 0)} DPS). Überleben zählt nach Duell-Regel: 1 % mehr effektive HP = 1 % mehr DPS, Rüstung nur gegen ${fmt(100 * SURVIVAL_ASSUMPTIONS.physShare, 0)} % physische Gegner. Resilienz bleibt außen vor.</p>
       <label class="f"><span>Profil für Pawn, Liste und Upgrades</span><select id="wprof">${profs.map((pw) => `<option value="${pw.id}"${pw.id === cur.id ? ' selected' : ''}>${esc(pw.name)}</option>`).join('')}</select></label>
       <h4>Kopieren</h4>
       <div class="copy">${([
@@ -462,7 +485,7 @@ function tabKampf(): string {
     </div>
     ${s.preset === 'raidboss' ? '' : chk('enc-forest', 'Kampf in Wald- oder Graslandgebiet (Forever-Items mit dreifachem Effekt)', !!s.forest)}
     ${sel('acc', 'Genauigkeit', [['0.5', 'Schnell'], ['1', 'Normal'], ['3', 'Genau'], [String(MAX_ACC), 'Maximal: bis ±0,05 % Fehler']], String(state.accuracy))}
-    <p class="hint">Maximal rechnet so lange, bis die DPS auf ±0,05 % und jedes Stat Weight auf ±0,05 AP (oder 1 %) genau sind. Das dauert Sekunden bis etwa eine Minute; der Fortschritt steht oben.</p>`;
+    <p class="hint">Maximal rechnet so lange, bis die DPS auf ±0,05 % und jedes Stat Weight auf ±0,05 AP bzw. Zauberschaden (oder 1 %) genau sind. Das dauert Sekunden bis etwa eine Minute; der Fortschritt steht oben.</p>`;
 }
 
 const SPECS: [Spec, string][] = [['enhancement', 'Verstärkung'], ['elemental', 'Elementar']];
@@ -540,7 +563,9 @@ function setTalent(id: string, delta: number) {
 const p0 = (x: number | undefined) => x ?? 0;
 
 function statLine(s: Partial<Stats>): string {
-  const short: Record<string, string> = { str: 'Str', agi: 'Agi', sta: 'Sta', int: 'Int', spi: 'Wil', ap: 'AP', crit: '% Krit', hit: '% Hit', spellPower: 'ZS', natureSpellPower: 'Natur', fireSpellPower: 'Feuer', spellCrit: '% ZKrit', spellHit: '% ZHit', mp5: 'mp5', expertise: 'Exp' };
+  const short: Record<string, string> = { str: 'Str', agi: 'Agi', sta: 'Sta', int: 'Int', spi: 'Wil', ap: 'AP', crit: '% Krit', hit: '% Hit', spellPower: 'ZS', natureSpellPower: 'Natur', fireSpellPower: 'Feuer', spellCrit: '% ZKrit', spellHit: '% ZHit', mp5: 'mp5', expertise: 'Exp', haste: '% Tempo', spellPen: 'ZDurchschlag' };
+  // Krit nur für Nahkampf steht intern als Krit mit negativem Zauberkrit
+  if ((s.spellCrit ?? 0) < 0) { s = { ...s }; short.crit = '% Nahkampfkrit'; delete s.spellCrit; }
   return Object.entries(s).filter(([, v]) => v).map(([k, v]) => `${k === 'crit' || k === 'hit' || k === 'spellCrit' || k === 'spellHit' ? fmt(v as number, 1) : v} ${short[k] ?? k}`).join(', ');
 }
 
@@ -674,7 +699,7 @@ function upItem(u: UpgradeSuggestion, dpsPerAp: number): string {
   const dps = dpsPerAp > 0 ? ` ≈ +${fmt(u.gain * dpsPerAp, 1)} DPS` : '';
   const owned = [...state.bagItems, ...Object.values(state.equipped)].find((x) => x && x.name === u.name);
   const name = u.id ? `<a class="q${u.quality}" href="${wowheadItem(u.id)}" target="_blank" rel="noopener"><b>${esc(u.name)}</b></a>` : `<b class="q${u.quality}">${esc(u.name)}</b>`;
-  return `<div class="up">${u.id ? `<a href="${wowheadItem(u.id)}" target="_blank" rel="noopener" class="upic">${iconByItem(u.id, 36)}</a>` : iconByItem(undefined, 36)}<div><p>${name}${owned ? ` <span class="own">hast du schon (${owned.where === 'bank' ? 'Bank' : 'Tasche'})</span>` : ''} <span class="gain">+${fmt(u.gain, 0)} AP${dps}</span></p>
+  return `<div class="up">${u.id ? `<a href="${wowheadItem(u.id)}" target="_blank" rel="noopener" class="upic">${iconByItem(u.id, 36)}</a>` : iconByItem(undefined, 36)}<div><p>${name}${owned ? ` <span class="own">hast du schon (${owned.where === 'bank' ? 'Bank' : 'Tasche'})</span>` : ''} <span class="gain">+${fmt(u.gain, 0)} ${isEle() ? 'Zauberschaden' : 'AP'}${dps}</span></p>
     <p class="src">${where}</p>
     <p class="hint">${esc(statLine(u.stats))}${u.weapon ? ` · ${u.weapon.min}-${u.weapon.max} / ${fmt(u.weapon.speed, 2)}` : ''}${u.reqLevel ? ` · benötigt Level ${u.reqLevel}` : ''}${u.notes.length ? `<br>${u.notes.map(esc).join('<br>')}` : ''}</p></div></div>`;
 }
@@ -685,7 +710,7 @@ function tabDungeon(): string {
   const res = busy.up
     ? `<p class="busy" id="busy-up">${esc(busy.up)}</p>`
     : r ? (r.slots.filter((x) => x.upgrades.length).map((x) => `<h4>${UP_SLOT[x.slot] ?? x.slot} <small class="hint">jetzt: ${x.current.map((c) => esc(c.name)).join(', ')}</small></h4>${x.upgrades.map((it) => upItem(it, r.dpsPerAp)).join('')}`).join('')
-      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil das Waffentempo in den Weights nicht steckt. Procs (mit der Proc-Rate aus dem Reiter Gear) und Benutzen-Effekte (gemittelt über die Abklingzeit) sind eingerechnet.</p>`
+      || '<p>Keine Upgrades gefunden. Mehr Level-Vorlauf oder Raids einbeziehen.</p>') + `<p class="hint">Bewertet mit Stat Weights für „${esc(PRESETS[state.enc.preset])}“ (${r.weightsFrom}). Waffen sind einzeln simuliert, weil das Waffentempo in den Weights nicht steckt. Procs (mit der Proc-Rate aus dem Reiter Gear) und Benutzen-Effekte (gemittelt über die Abklingzeit) sind eingerechnet, gewonnene und verlorene Set-Boni per Simulation.</p>`
     : '';
   return `
     <p class="hint">Sucht in allen Dungeons (Bosse, Trash, Quests) Items, die besser sind als dein angelegtes Gear. Bewertet wird für das Szenario im Reiter „Kampf“.</p>
@@ -725,14 +750,27 @@ function renderControls() {
 
 function changed(opts: { controls?: boolean } = {}) {
   save();
-  if (opts.controls) renderControls();
+  // Laufende Gewichte, Rotation, Gear-Suche und Upgrades gelten noch für die alte Einstellung
+  const panelBusy = busy.gear !== undefined || busy.up !== undefined;
+  cancelHeavy();
   weights = undefined;
   rotations = undefined;
   timeline = undefined;
   gearRes = undefined;
   upRes = undefined;
+  if (opts.controls || panelBusy) renderControls();
   renderResults();
   scheduleSim();
+}
+
+/** Suchoptionen der Upgrades: betrifft nur die Upgrade-Suche, Gewichte und Rotation bleiben gültig */
+function upOptionChanged() {
+  const shown = upRes !== undefined;
+  upRes = undefined;
+  save();
+  const wasBusy = dropHeavy('up');
+  if (wasBusy && !Object.keys(busy).length) heavyRunner.reset();
+  if (wasBusy || shown) renderControls();
 }
 
 const numVal = (el: HTMLInputElement) => (el.value.trim() === '' ? null : Number(el.value.replace(',', '.')));
@@ -801,10 +839,10 @@ function onInput(e: Event) {
     if (slot === 'mainHand' && it?.kind === 'twoHand') delete state.equipped.offHand;
     return changed({ controls: true });
   }
-  if (id === 'up-ahead') { state.up.lookahead = Math.max(0, Math.round(numVal(el) ?? 0)); upRes = undefined; save(); return; }
-  if (id === 'up-quality') { state.up.minQuality = Number(el.value); upRes = undefined; save(); return; }
-  if (id === 'up-raids') { state.up.includeRaids = el.checked; upRes = undefined; save(); return; }
-  if (id === 'up-classic') { state.up.includeClassic = el.checked; upRes = undefined; save(); return; }
+  if (id === 'up-ahead') { state.up.lookahead = Math.max(0, Math.round(numVal(el) ?? 0)); return upOptionChanged(); }
+  if (id === 'up-quality') { state.up.minQuality = Number(el.value); return upOptionChanged(); }
+  if (id === 'up-raids') { state.up.includeRaids = el.checked; return upOptionChanged(); }
+  if (id === 'up-classic') { state.up.includeClassic = el.checked; return upOptionChanged(); }
   if (id.startsWith('x-')) { state.extra[id.slice(2) as keyof Stats] = numVal(el) ?? 0; return changed(); }
   if (el.dataset.buff) {
     const list = el.dataset.where === 'buffs' ? p.buffs : p.consumables;
@@ -864,7 +902,7 @@ function onClick(e: Event) {
       const faction = race === 'dwarf' ? 'alliance' as const : race === 'skyborne' ? undefined : 'horde' as const;
       return void heavy<UpgradeResult>('up', {
         type: 'upgrades', profile: simProfile(), enc, iter: Math.round(iter * (enc.chainCount && enc.chainCount > 1 ? 3 : 1)), max: isMax(),
-        equipped: state.equipped, weights: iw, dpsPerAp,
+        equipped: state.equipped, weights: iw, dpsPerAp, wprof: state.wprof ?? 'pvpLeveln',
         opts: { level: state.profile.level, lookahead: state.up.lookahead, minQuality: state.up.minQuality, includeRaids: state.up.includeRaids, includeClassic: state.up.includeClassic, ...(faction ? { faction } : {}), perSlot: 3 },
       }, (r) => { upRes = r; });
     }

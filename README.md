@@ -49,7 +49,8 @@ Jedes Item bekommt einen Wert in AP-Äquivalent (Stat × Weight) und wird je Slo
 (Ringe und Schmuck gegen das schwächere Teil, Verzauberungen zählen nicht). Gefiltert wird nach Level (Item und
 Instanz/Quest), Fraktion, Klassenquests und für Schamanen nutzbaren Rüstungs- und Waffentypen. Waffen werden
 zusätzlich mit der Sim verglichen, weil Tempo, Stormstrike und Windfury nicht in den Weights stecken.
-Procs, Use-Effekte und Resistenzen gehen nicht in die Bewertung ein und stehen als Hinweis darunter.
+Procs, Use-Effekte und Werte gegen den gewählten Gegnertyp zählen mit, ebenso gewonnene und verlorene Set-Boni
+(per Sim). Zeilen, die nicht eingerechnet werden, stehen als Hinweis darunter.
 
 ### Web-Oberfläche
 
@@ -114,7 +115,8 @@ Viele Zahlen sind noch `classic` oder `geschätzt`. Mit dem Addon-Export (Spell-
 Forever auf Level 60 mit den Spieldaten von Build 1.60.1.71139 und belegt Mechaniken mit Kampflog-Auswertungen
 (`docs/evidence/EV-*.md`). Übernommen (jeweils mit Quelle im Code):
 
-- Proc-Raten je Item (`src/data/procRates.json`, erzeugt mit `tools/build-proc-rates.ts`), z. B. Gatorbite Axe 1,2/min
+- Proc-Raten je Item (`src/data/procRates.json`, erzeugt mit `tools/build-proc-rates.ts`), z. B. Gatorbite Axe
+  2,07/min (eigene Kampflog-Messung, wowsims 1,2/min)
 - Set-Boni aller Sets, die ein Schamane tragen kann (`src/data/itemSets.json`, erzeugt mit
   `node tools/build-item-sets.ts <pfad/zu/wowsims-forever>`, übersetzt in `src/sets.ts`): feste Werte, Procs mit
   gemessenen Raten und Auslösern (z. B. The Furious Storm 1/min auf weiße Schläge und Zauber mit Manakosten,

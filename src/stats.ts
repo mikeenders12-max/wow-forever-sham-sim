@@ -24,6 +24,8 @@ export interface CharStats {
   spFire: number;
   spellCrit: number; // %
   spellHit: number; // %
+  /** Zauberdurchschlag */
+  spellPen: number;
   maxMana: number;
   baseMana: number;
   mp5: number;
@@ -284,6 +286,7 @@ export function computeStats(profileIn: Profile, enc?: Pick<Encounter, 'raid' | 
       spNature: add.spellPower + add.natureSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spFire: add.spellPower + add.fireSpellPower + int * TE.mentalQuicknessPerRank * tal('mentalQuickness'),
       spellCrit, spellHit: add.spellHit + gearHit + TE.tidalFocusHitPerRank * tal('tidalFocus') + (TE.maelstromSpellHit[tal('maelstromWeapon')] ?? 0),
+      spellPen: add.spellPen,
       maxMana, baseMana, mp5: add.mp5,
       spiritRegen: spiritRegen(spi),
       weaponBonusDamage, windfury, windfuryTotem, flametonguePerHit, manaPotion, manaRune, meleeHaste, statMult: mult,

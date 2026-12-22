@@ -2,7 +2,12 @@
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const common = { bundle: true, write: false, format: 'iife', target: 'es2020', minify: true, legalComments: 'none' };
+// useDefineForClassFields: Klassenfelder als einfache Zuweisung. Mit defineProperty (Standard bei es2020) legt Chrome Objekte
+// mit vielen Feldern wie Fight als langsame Tabelle an, die Sim rechnet dann doppelt so lange.
+const common = {
+  bundle: true, write: false, format: 'iife', target: 'es2020', minify: true, legalComments: 'none',
+  tsconfigRaw: { compilerOptions: { useDefineForClassFields: false } },
+};
 const worker = await build({ ...common, entryPoints: ['src/web/worker.ts'] });
 const app = await build({
   ...common,

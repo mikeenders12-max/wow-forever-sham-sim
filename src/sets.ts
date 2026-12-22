@@ -68,10 +68,12 @@ const STAT_MISC: (keyof Stats)[] = ['str', 'agi', 'sta', 'int', 'spi'];
 const CREATURE_BITS: [number, CreatureType][] = [[1, 'beast'], [2, 'dragonkin'], [4, 'demon'], [8, 'elemental'], [16, 'giant'], [32, 'undead'], [64, 'humanoid'], [256, 'mechanical']];
 const SCHOOL: Record<number, WeaponProc['school']> = { 1: 'physical', 2: 'holy', 4: 'fire', 8: 'nature', 16: 'frost', 32: 'shadow', 64: 'arcane' };
 /** Schamanen-Zauber, die die Sim wirkt, nach Klassenmaske (Familie 11, aus den Spieldaten in wowsims) */
-type SimSpell = 'stormstrike' | 'lightningBolt' | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'fireNova';
+type SimSpell = 'stormstrike' | 'lightningMastery' | 'lightningBolt' | 'chainLightning' | 'earthShock' | 'flameShock' | 'lightningShield' | 'searingTotem' | 'fireNova';
 const SHAMAN_MASKS: { word: string; bits: number; spell: SimSpell }[] = [
   { word: '1', bits: 16, spell: 'stormstrike' },
+  { word: '1', bits: 0x4000, spell: 'lightningMastery' },
   { word: '0', bits: 0x1, spell: 'lightningBolt' },
+  { word: '0', bits: 0x2, spell: 'chainLightning' },
   { word: '0', bits: 0x100000, spell: 'earthShock' },
   { word: '0', bits: 0x10000000, spell: 'flameShock' },
   { word: '0', bits: 0x400, spell: 'lightningShield' },
@@ -136,14 +138,15 @@ function auraOut(e: RawEffect, text: string): AuraOut {
     case 'A_ADD_PCT_MODIFIER': {
       if (e.family !== 11) return { unknown: true };
       const hit = simSpells(e);
-      // Betrifft nur Zauber, die die Enhancement-Rotation nicht wirkt (Heilung, Frost Shock, Chain Lightning …)
-      if (!hit.length) return { ignore: true, note: 'betrifft keinen Zauber der Enhancement-Rotation' };
-      // Reichweite (5) und Radius (6) ändern im Sim nichts
-      if (misc === 5 || misc === 6) return { ignore: true };
+      // Betrifft nur Zauber, die die Sim nicht wirkt (Heilung, Frost Shock …)
+      if (!hit.length) return { ignore: true, note: 'betrifft keinen Zauber der Rotation' };
+      // Reichweite (5), Radius (6) und Schaden je Sprung (20) ändern gegen ein Ziel nichts
+      if (misc === 5 || misc === 6 || misc === 20) return { ignore: true };
       if (e.aura === 'A_ADD_FLAT_MODIFIER' && misc === 11 && hit.length === 1 && hit[0] === 'stormstrike') return { mods: { stormstrikeCd: v / 1000 } };
+      if (e.aura === 'A_ADD_FLAT_MODIFIER' && misc === 11 && hit.length === 1 && hit[0] === 'lightningMastery') return { mods: { lightningMasteryCd: v / 1000 } };
       if (e.aura === 'A_ADD_FLAT_MODIFIER' && misc === 7) {
         const c: NonNullable<SetMods['spellCritBonus']> = {};
-        for (const h of hit) if (h === 'lightningBolt' || h === 'earthShock' || h === 'flameShock') c[h] = v;
+        for (const h of hit) if (h === 'lightningBolt' || h === 'chainLightning' || h === 'earthShock' || h === 'flameShock') c[h] = v;
         return Object.keys(c).length ? { mods: { spellCritBonus: c } } : { unknown: true };
       }
       return { unknown: true };
@@ -245,7 +248,7 @@ const OVERRIDES: Record<string, (r: { buff?: ProcBuff; proc?: WeaponProc }) => v
 };
 
 /** Modifikatoren zusammenzählen (Zahlen addieren, Tabellen je Schlüssel addieren) */
-function mergeMods(into: SetMods, add: SetMods): SetMods {
+export function mergeMods(into: SetMods, add: SetMods): SetMods {
   const t = into as Record<string, number | Record<string, number>>;
   for (const [k, v] of Object.entries(add) as [string, number | Record<string, number>][]) {
     if (typeof v === 'number') t[k] = ((t[k] as number | undefined) ?? 0) + v;
@@ -255,6 +258,24 @@ function mergeMods(into: SetMods, add: SetMods): SetMods {
     }
   }
   return into;
+}
+
+/**
+ * Krit, Treffer und Tempo im Gear gelten schon für Nahkampf UND Zauber (computeStats). Ein gemeinsamer Bonus kommt
+ * aus den Spieldaten aber als Nahkampf- und Zauberteil. Vom Zauberteil bleibt nur, was über den gemeinsamen hinausgeht.
+ * Gilt nur für feste Werte: Proc-Buffs rechnet die Sim für Nahkampf und Zauber getrennt.
+ */
+function dropSharedSpellPart(s: Partial<Stats>, mods: SetMods): void {
+  const rest = (spell: number | undefined, shared: number | undefined) => Math.max(0, (spell ?? 0) - Math.max(0, shared ?? 0));
+  for (const [spell, shared] of [['spellCrit', 'crit'], ['spellHit', 'hit']] as const) {
+    if (s[spell] === undefined) continue;
+    const r = rest(s[spell], s[shared]);
+    if (r > 0) s[spell] = r; else delete s[spell];
+  }
+  if (mods.spellHaste !== undefined) {
+    const r = rest(mods.spellHaste, s.haste);
+    if (r > 0) mods.spellHaste = r; else delete mods.spellHaste;
+  }
 }
 
 const cache = new Map<string, SetBonusResult>();
@@ -284,6 +305,8 @@ export function setBonuses(pieces: Record<string, number> | undefined): SetBonus
       const notes: string[] = [];
       const notesInfo: string[] = [];
       let anyEffect = false;
+      const fixed: Partial<Stats> = {};
+      const mods: SetMods = {};
       for (const sid of b.spells) {
         const sp = DATA.spells[sid];
         if (!sp) continue;
@@ -307,13 +330,16 @@ export function setBonuses(pieces: Record<string, number> | undefined): SetBonus
         for (const e of sp.effects) {
           if (e.type !== 'E_APPLY_AURA') { if (e.type !== 'E_DUMMY') notes.push(`${sp.name}: ${e.type} nicht simuliert`); continue; }
           const o = auraOut(e, text);
-          if (o.stats) { for (const [k, v] of Object.entries(o.stats) as [keyof Stats, number][]) add(res.stats, k, v); anyEffect = true; }
+          if (o.stats) { for (const [k, v] of Object.entries(o.stats) as [keyof Stats, number][]) add(fixed, k, v); anyEffect = true; }
           if (o.conditional) { res.conditional.push(...o.conditional); anyEffect = true; }
-          if (o.mods) { mergeMods(res.mods, o.mods); anyEffect = true; }
+          if (o.mods) { mergeMods(mods, o.mods); anyEffect = true; }
           if (o.note) notesInfo.push(o.note);
           if (o.unknown) notes.push(`${sp.name}: ${e.aura} nicht simuliert`);
         }
       }
+      dropSharedSpellPart(fixed, mods);
+      for (const [k, v] of Object.entries(fixed) as [keyof Stats, number][]) add(res.stats, k, v);
+      mergeMods(res.mods, mods);
       if (notes.length) fail(notes.join('; '));
       else if (!anyEffect) { ab.modeled = false; ab.note = notesInfo[0] ?? 'ohne Wirkung auf den Schaden'; }
       act.bonuses.push(ab);

@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { makeEncounter, type EncounterPreset } from './encounters.ts';
+import { applyGear } from './gear.ts';
 import { importExport } from './import.ts';
 import { optimizeRotation } from './optimize.ts';
 import { simulate } from './sim.ts';
@@ -54,7 +55,14 @@ if (upgradeFile) {
   }
   const level = Number(opt('level', String(exp.level ?? 60)));
   const equipped = up.gearFromExport(exp as never);
+  // Waffen und Set-Boni per Sim, mit --profil oder dem importierten Export (samt Sets, Schmuck- und Proc-Effekten)
+  const imported = importExport(text);
+  const simProf = profFile ? (JSON.parse(readFileSync(profFile, 'utf8')) as Profile) : applyGear(imported.profile, imported.equipped);
+  const simKind = (opt('gegner', opt('gewichte', 'questen') === 'boss' ? 'boss' : 'questen')) as EncounterPreset;
+  const simEnc = makeEncounter(simKind, simProf.level, Number(opt('diff', simKind === 'boss' ? '3' : '0')));
+  const useSim = !flag('ohne-waffen-sim');
   const upOpts = {
+    ...(useSim ? { setValue: up.simSetValue(simProf, simEnc, weights) } : {}),
     level,
     lookahead: Number(opt('vorlauf', '0')),
     perSlot: Number(opt('top', '3')),
@@ -63,11 +71,9 @@ if (upgradeFile) {
     ...(horde ? { faction: 'horde' as const } : alliance ? { faction: 'alliance' as const } : {}),
   };
   const res = up.suggestUpgrades(equipped, weights, upOpts);
-  // Waffen zusätzlich per Sim (Tempo, Stormstrike, Windfury), mit --profil oder dem importierten Export
-  if (!flag('ohne-waffen-sim')) {
-    const p = profFile ? (JSON.parse(readFileSync(profFile, 'utf8')) as Profile) : importExport(text).profile;
-    const g = (opt('gegner', opt('gewichte', 'questen') === 'boss' ? 'boss' : 'questen')) as EncounterPreset;
-    const ws = up.simWeaponUpgrades(equipped, weights, upOpts, p, makeEncounter(g, p.level, Number(opt('diff', g === 'boss' ? '3' : '0'))));
+  // Waffen zusätzlich per Sim (Tempo, Stormstrike, Windfury)
+  if (useSim) {
+    const ws = up.simWeaponUpgrades(equipped, weights, upOpts, simProf, simEnc);
     const i = res.findIndex((s) => s.slot === ws?.slot.slot);
     if (ws && i >= 0) res[i] = { ...ws.slot, current: res[i].current };
   }
@@ -125,13 +131,14 @@ if (!flag('json')) {
 }
 
 if (flag('weights')) {
+  const unit = profile.spec === 'elemental' ? 'Zauberschaden' : 'AP';
   const w = statWeights(profile, enc, iter);
   out.weights = w;
   if (!flag('json')) {
-    console.log('\nStat Weights (DPS pro Punkt, relativ zu 1 AP):');
+    console.log(`\nStat Weights (DPS pro Punkt, relativ zu 1 ${unit}):`);
     for (const r of [...w.weights].sort((a, b) => b.perAp - a.perAp)) {
-      const label = ({ crit: 'crit 1 %', hit: 'hit 1 %', spellHit: 'spellHit 1 %', expertise: 'expertise 1 %' } as Record<string, string>)[r.stat] ?? r.stat;
-      console.log(`  ${label.padEnd(16)} ${fmt(r.dpsPerPoint, 3).padStart(8)} DPS  ±${fmt(r.stdErr * 1.96, 3)}   = ${fmt(r.perAp, 2)} AP`);
+      const label = ({ crit: 'crit 1 %', hit: 'hit 1 %', spellHit: 'spellHit 1 %', spellCrit: 'spellCrit 1 %', expertise: 'expertise 1 %' } as Record<string, string>)[r.stat] ?? r.stat;
+      console.log(`  ${label.padEnd(16)} ${fmt(r.dpsPerPoint, 3).padStart(8)} DPS  ±${fmt(r.stdErr * 1.96, 3)}   = ${fmt(r.perAp, 2)} ${unit}`);
     }
   }
   // Ausdauer und Rüstung je Gewichte-Profil (hergeleitet, nicht simuliert)
@@ -143,7 +150,7 @@ if (flag('weights')) {
     console.log(`\nAusdauer und Rüstung je Profil (HP ${Math.round(st.health)}, Rüstung ${Math.round(st.armor)}, Kampfanteil ${fmt(100 * w.fightShare, 0)} %):`);
     for (const p of profiles) {
       const g = (k: string) => fmt(p.weights.find((r) => r.stat === k)?.perAp ?? 0, 2);
-      console.log(`  ${p.name.padEnd(12)} Ausdauer = ${g('sta')} AP   Rüstung = ${g('armor')} AP`);
+      console.log(`  ${p.name.padEnd(12)} Ausdauer = ${g('sta')} ${unit}   Rüstung = ${g('armor')} ${unit}`);
     }
     console.log('\nFür das Addon (/enhsim import):');
     console.log(weightsAddonProfiles(profiles, { baseDps: w.baseDps, level: profile.level, scenario: kind, ppm: profile.weaponProcPpm }));

@@ -166,9 +166,18 @@ end
 
 local function equipStats(low, add)
   local n = low:match("%+(%d+) attack power")
-  if n and not (low:find("when fighting") or low:find("in cat") or low:find("bear") or low:find("against") or low:find("ranged")) then add("ap", tonumber(n)) end
+  if n and (low:find("attack power, %a+ against") or not (low:find("when fighting") or low:find("in cat") or low:find("bear") or low:find("against") or low:find("ranged"))) then add("ap", tonumber(n)) end
   n = low:match("critical strike by ([%d%.]+)%%")
   if n and not low:find("spells") then add("crit", tonumber(n)) end
+  -- nur Nahkampf und Distanz: Krit zählt sonst auch für Zauber, der negative Zauberteil hebt das auf
+  n = low:match("critical strike with melee and ranged attacks by ([%d%.]+)%%")
+  if n then add("crit", tonumber(n)); add("spellCrit", -tonumber(n)) end
+  n = low:match("increases your attack speed and casting speed by ([%d%.]+)%%")
+  if n then add("haste", tonumber(n)) end
+  n = low:match("your spells pierce (%d+) magical resistance") or low:match("decreases the magical resistances of your spell targets by (%d+)")
+  if n then add("spellPen", tonumber(n)) end
+  n = low:match("damage and healing done by up to (%d+) for all magical spells")
+  if n then add("spellPower", tonumber(n)) end
   n = low:match("critical strike with spells by ([%d%.]+)%%")
   if n then add("spellCrit", tonumber(n)) end
   n = low:match("chance to hit by ([%d%.]+)%%")
@@ -192,6 +201,8 @@ local function equipStats(low, add)
 end
 
 local function cooldown(low)
+  local mi, se = low:match("(%d+) min, (%d+) sec cooldown")
+  if mi then return tonumber(mi) * 60 + tonumber(se) end
   local n, u = low:match("%((%d+) (%a+)%.? cooldown%)")
   if not n then n, u = low:match("(%d+) (%a+)%.? cooldown") end
   if not n then return nil end
@@ -200,11 +211,53 @@ local function cooldown(low)
   return n
 end
 
-local function directDamage(low)
-  local a, b = low:match("(%d+) to (%d+) %a* ?damage")
+-- Schaden aus dem Wirkungstext (nur der erste Satz, danach folgen Boni gegen einzelne Gegner)
+local function procDamage(body)
+  local t = body:gsub("%s*%([^()]*cooldown%)", ""):gsub("%s*%(proc chance[^()]*%)", "")
+  local stop = t:find("%.%s+%a")
+  if stop then t = t:sub(1, stop - 1) end
+  if t:find("%f[%a]heals?%f[%A]") or t:find("restores") or t:find("reduces") or t:find("absorb") or t:find("^increas") then return nil end
+  local n = t:match("bleed for (%d+) damage")
+  if n then return tonumber(n) end
+  local per, iv, dur = t:match("(%d+) %a* ?damage every (%d+) sec.- for (%d+) sec")
+  if not per then per, iv, dur = t:match("(%d+) health every (%d+) sec.- for (%d+) sec") end
+  if not per then per, iv, dur = t:match("(%d+) health and mana every (%d+) sec.- for (%d+) sec") end
+  if per then return tonumber(per) * math.floor(tonumber(dur) / tonumber(iv)) end
+  local a, b = t:match("steals? (%d+) to (%d+) life")
   if a then return (tonumber(a) + tonumber(b)) / 2 end
-  a = low:match("(%d+) %a* ?damage")
-  return a and tonumber(a)
+  a = t:match("steals? (%d+) life")
+  if a then return tonumber(a) end
+  local extra = tonumber(t:match("additional (%d+) %a* ?damage over %d+ sec") or "") or 0
+  t = t:gsub(" or %a+ damage", " damage")
+  a, b = t:match("(%d+) to (%d+) %a* ?damage")
+  if a then return (tonumber(a) + tonumber(b)) / 2 + extra end
+  a = t:match("(%d+) %a* ?damage")
+  return a and tonumber(a) + extra
+end
+
+-- Auslöser: { Muster, jeder Treffer? } (wie PROC_TRIGGERS in src/import.ts)
+local PROC_TRIGGERS = {
+  { "^chance on hit:%s*(.*)$" }, { "^chance on melee hit:%s*(.*)$" }, { "^equip: chance on hit:?%s*(.*)$" }, { "^equip: chance on melee hit:?%s*(.*)$" },
+  { "^equip: attacks have a chance to (.*)$" }, { "^equip: your attacks have a chance to (.*)$" },
+  { "^equip: melee attacks have a chance to (.*)$" }, { "^equip: melee and ranged attacks have a chance to (.*)$" },
+  { "^equip: chance to (discharge .*)$" }, { "^equip: chance to (decapitate .*)$" },
+  { "^equip: chance on harmful spell ?cast to (.*)$" }, { "^equip: chance on landing a damaging spell to (.*)$" }, { "^equip: harmful spell casts have a chance to (.*)$" },
+  { "^equip: melee attacks with this weapon (deal %d.*)$", true }, { "^equip: your melee weapon attacks (deal %d.*)$", true },
+  { "^equip: (adds %d+ %a+ damage) to your melee attacks", true }, { "^equip: harmful spell casts (sear the target for %d.*)$", true },
+  { "^equip: spells and attacks (deal %d.*)$", true },
+}
+
+-- { Ø Schaden, Procs pro Minute oder 0 } aus einer Tooltip-Zeile
+local function damageProc(low, speed)
+  for _, p in ipairs(PROC_TRIGGERS) do
+    local body = low:match(p[1])
+    if body then
+      local dmg = procDamage(body)
+      if not dmg then return nil end
+      local chance = p[2] and 100 or tonumber(low:match("proc chance: ([%d%.]+)%%") or "")
+      return { dmg, chance and chance / 100 * 60 / speed or 0 }
+    end
+  end
 end
 
 -- Ergebnis: { s = Werte, forest = Zusatzwerte in Wald/Grasland, procs = {{Ø Schaden, PPM oder 0}}, wdps = Waffen-DPS }
@@ -212,6 +265,11 @@ local function parseItem(lines)
   local r = { s = {}, forest = {}, procs = {} }
   local function adder(t) return function(k, v) t[k] = (t[k] or 0) + v end end
   local add = adder(r.s)
+  local speed = 3
+  for _, raw in ipairs(lines or {}) do
+    local sp = clean(raw):lower():match("speed (%d+[%.,]%d+)")
+    if sp then speed = tonumber((sp:gsub(",", "."))) end
+  end
   for i, raw in ipairs(lines or {}) do
     local line = clean(raw)
     local low = line:lower()
@@ -237,18 +295,10 @@ local function parseItem(lines)
           local ag = onHit:match("agility by (%d+)"); if ag then bs.agi = tonumber(ag) end
           if next(bs) then r.buffs = r.buffs or {}; r.buffs[#r.buffs + 1] = { bdur, bs } end
         end
-        if not (onHit:find("heal") or onHit:find("restores") or onHit:find("reduces") or onHit:find("increas")) then
-          local bleed = onHit:match("bleed for (%d+) damage")
-          local per, iv, dur = onHit:match("(%d+) %a* ?damage every (%d+) sec for (%d+) sec")
-          if bleed then r.procs[#r.procs + 1] = { tonumber(bleed), 0 }
-          elseif per then r.procs[#r.procs + 1] = { tonumber(per) * math.floor(tonumber(dur) / tonumber(iv)), 0 }
-          else
-            local dmg = directDamage(onHit)
-            if dmg then r.procs[#r.procs + 1] = { dmg, 0 } end
-          end
-        end
+        r.procs[#r.procs + 1] = damageProc(low, speed)
       elseif low:find("^equip:") then
         equipStats(low, add)
+        r.procs[#r.procs + 1] = damageProc(low, speed)
         if low:find("tripled in forest and grassland") then
           local f = adder(r.forest)
           equipStats(low:gsub("this effect is tripled.*$", ""), function(k, v) f(k, 2 * v) end)
@@ -259,7 +309,7 @@ local function parseItem(lines)
         if cd and cd > 0 then
           local up = dur and math.min(1, dur / cd) or 0
           local any = false
-          for pat, k in pairs({ ["attack power by (%d+)"] = "ap", ["strength by (%d+)"] = "str", ["agility by (%d+)"] = "agi", ["intellect by (%d+)"] = "int", ["spirit by (%d+)"] = "spi", ["attack speed by (%d+)%%"] = "haste" }) do
+          for pat, k in pairs({ ["attack power by (%d+)"] = "ap", ["strength by (%d+)"] = "str", ["agility by (%d+)"] = "agi", ["intellect by (%d+)"] = "int", ["spirit by (%d+)"] = "spi", ["attack speed by (%d+)%%"] = "haste", ["spell hit chance by (%d+)%%"] = "spellHit", ["damage and healing done by magical spells and effects by up to (%d+)"] = "spellPower", ["damage done by magical spells and effects by up to (%d+)"] = "spellPower", ["critical strike chance against them by (%d+)%%"] = "crit" }) do
             local v = low:match(pat)
             if v and up > 0 then add(k, tonumber(v) * up); any = true end
           end
@@ -271,10 +321,15 @@ local function parseItem(lines)
             if per2 and lasts then
               r.procs[#r.procs + 1] = { tonumber(per2) * math.floor(lasts / tonumber(iv2)), 60 / cd }
             else
-              local a, b = low:match("causing (%d+) to (%d+)")
-              local c = low:match("causing (%d+) %a* ?damage")
-              if a then r.procs[#r.procs + 1] = { (tonumber(a) + tonumber(b)) / 2, 60 / cd }
-              elseif c then r.procs[#r.procs + 1] = { tonumber(c), 60 / cd } end
+              local extra = tonumber(low:match("additional (%d+) %a* ?damage over %d+ sec") or "") or 0
+              for _, verb in ipairs({ "causing", "dealing", "inflicts?", "burning .- for" }) do
+                local a, b = low:match(verb .. " (%d+) to (%d+) t?o?t?a?l? ?%a* ?damage")
+                local c = low:match(verb .. " (%d+) %a* ?damage")
+                if a or c then
+                  r.procs[#r.procs + 1] = { (a and (tonumber(a) + tonumber(b)) / 2 or tonumber(c)) + extra, 60 / cd }
+                  break
+                end
+              end
             end
           end
         end
@@ -507,8 +562,8 @@ local SLOT_GROUP = {
 local GROUP_ORDER = { "Waffe", "Kopf", "Hals", "Schultern", "Rücken", "Brust", "Handgelenke", "Hände", "Taille", "Beine", "Füße", "Ringe", "Schmuck", "Schildhand", "Totem" }
 local GROUP_SLOTS = { Waffe = { 16 }, Kopf = { 1 }, Hals = { 2 }, Schultern = { 3 }, ["Rücken"] = { 15 }, Brust = { 5 }, Handgelenke = { 9 }, ["Hände"] = { 10 }, Taille = { 6 }, Beine = { 7 }, ["Füße"] = { 8 }, Ringe = { 11, 12 }, Schmuck = { 13, 14 }, Schildhand = { 17 }, Totem = { 18 } }
 
-local STAT_SHORT = { armor = "Rüstung", str = "Stä", agi = "Bew", sta = "Aus", int = "Int", spi = "Wil", ap = "AP", crit = "% Krit", hit = "% Hit", spellPower = "ZM", natureSpellPower = "Natur", fireSpellPower = "Feuer", mp5 = "mp5", haste = "% Tempo", expertise = "Exp", spellCrit = "% ZKrit", spellHit = "% ZHit" }
-local STAT_ORDER = { "str", "agi", "int", "spi", "sta", "armor", "ap", "crit", "hit", "haste", "expertise", "spellPower", "natureSpellPower", "fireSpellPower", "spellCrit", "spellHit", "mp5" }
+local STAT_SHORT = { armor = "Rüstung", str = "Stä", agi = "Bew", sta = "Aus", int = "Int", spi = "Wil", ap = "AP", crit = "% Krit", hit = "% Hit", spellPower = "ZM", natureSpellPower = "Natur", fireSpellPower = "Feuer", mp5 = "mp5", haste = "% Tempo", expertise = "Exp", spellCrit = "% ZKrit", spellHit = "% ZHit", spellPen = "ZDurchschlag" }
+local STAT_ORDER = { "str", "agi", "int", "spi", "sta", "armor", "ap", "crit", "hit", "haste", "expertise", "spellPower", "natureSpellPower", "fireSpellPower", "spellCrit", "spellHit", "spellPen", "mp5" }
 
 local function statSummary(it)
   local parts = {}

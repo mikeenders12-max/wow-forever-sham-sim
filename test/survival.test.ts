@@ -37,18 +37,18 @@ test('Überlebenswerte: Duell-Regel, Questen-Esspause, Boss ohne Wert', () => {
   const pvp = SURVIVAL_PROFILES.find((x) => x.id === 'pvp')!;
   const pve = SURVIVAL_PROFILES.find((x) => x.id === 'pve')!;
   const f = 0.06 / 200;
-  const w = survivalWeights(p, makeEncounter('questen', 52), st, { ...run, dpsPerAp: 0.06 }, pvp);
+  const w = survivalWeights(p, makeEncounter('questen', 52), st, { ...run, dpsPerRef: 0.06 }, pvp);
   // 1 % mehr effektive HP = 1 % mehr DPS
   assert.ok(Math.abs(w.sta - 10 / 2500 / f) < 1e-9);
   assert.ok(w.armor > 0 && w.armor < 1);
   // PvE: Ausdauer bringt keinen Durchsatz, Rüstung schon (beim Questen)
-  const q = survivalWeights(p, makeEncounter('questen', 52), st, { ...run, dpsPerAp: 0.06 }, pve);
+  const q = survivalWeights(p, makeEncounter('questen', 52), st, { ...run, dpsPerRef: 0.06 }, pve);
   assert.equal(q.sta, 0);
   assert.ok(q.armor > 0.05 && q.armor < 0.5, `Rüstung ${q.armor}`);
   // Boss/Raid: Heiler übernehmen, keine Esspause
-  assert.deepEqual(survivalWeights(p, makeEncounter('boss', 52), st, { ...run, dpsPerAp: 0.06 }, pve), { sta: 0, armor: 0 });
+  assert.deepEqual(survivalWeights(p, makeEncounter('boss', 52), st, { ...run, dpsPerRef: 0.06 }, pve), { sta: 0, armor: 0 });
   // Mehr Rüstung senkt den Grenzwert weiterer Rüstung
-  const q2 = survivalWeights(p, makeEncounter('questen', 52), { ...st, armor: 4000 }, { ...run, dpsPerAp: 0.06 }, pve);
+  const q2 = survivalWeights(p, makeEncounter('questen', 52), { ...st, armor: 4000 }, { ...run, dpsPerRef: 0.06 }, pve);
   assert.ok(q2.armor < q.armor);
 });
 

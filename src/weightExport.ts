@@ -11,13 +11,13 @@ const PAWN: Record<string, string> = {
   str: 'Strength', agi: 'Agility', sta: 'Stamina', int: 'Intellect', spi: 'Spirit', ap: 'Ap',
   crit: 'CritRating', hit: 'HitRating', expertise: 'ExpertiseRating', spellPower: 'SpellDamage',
   natureSpellPower: 'NatureSpellDamage', fireSpellPower: 'FireSpellDamage', spellHit: 'SpellHitRating',
-  spellCrit: 'SpellCritRating', mp5: 'Mp5', weaponDps: 'Dps', haste: 'HasteRating', armor: 'Armor',
+  spellCrit: 'SpellCritRating', spellPen: 'SpellPen', mp5: 'Mp5', weaponDps: 'Dps', haste: 'HasteRating', armor: 'Armor',
 };
 
 const NAMES: Record<string, string> = {
   str: 'Strength', agi: 'Agility', sta: 'Stamina', int: 'Intellect', spi: 'Spirit', ap: 'Attack Power',
   crit: 'Crit %', hit: 'Hit %', expertise: 'Expertise %', spellPower: 'Spell Damage', natureSpellPower: 'Nature Spell Damage',
-  fireSpellPower: 'Fire Spell Damage', spellHit: 'Spell Hit %', spellCrit: 'Spell Crit %', mp5: 'MP5', weaponDps: 'Weapon DPS', haste: 'Haste %', armor: 'Armor',
+  fireSpellPower: 'Fire Spell Damage', spellHit: 'Spell Hit %', spellCrit: 'Spell Crit %', spellPen: 'Spell Penetration', mp5: 'MP5', weaponDps: 'Weapon DPS', haste: 'Haste %', armor: 'Armor',
 };
 
 const sorted = (w: WeightResult[]) => [...w].sort((a, b) => b.perAp - a.perAp);

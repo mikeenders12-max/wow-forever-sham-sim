@@ -102,8 +102,14 @@ export function spellHitChance(attackerLevel: number, targetLevel: number, spell
  * 8 Resistenz je Level Unterschied, Ø Minderung = 0,75 · R / (5 · Angreiferlevel). Boss +3 auf 60: 24 -> 6 %.
  * Gilt für Direktschaden (keine DoT-Ticks); gleichstufige und niedrigere Mobs: 0.
  * resistanceReduction: Senkung der Resistenz (Forever-Curse of the Elements: -75 auf alle Schulen).
+ * spellPen: Zauberdurchschlag. Über die Resistenz hinaus gibt er Bonusschaden (negative Minderung):
+ * x / (x + 8 · Level + 19), unter 1 % nichts (wowsims/forever, EV-0142).
  */
-export function levelResistReduction(attackerLevel: number, targetLevel: number, resistanceReduction = 0): number {
-  const r = Math.max(0, 8 * (targetLevel - attackerLevel) - resistanceReduction);
+export function levelResistReduction(attackerLevel: number, targetLevel: number, resistanceReduction = 0, spellPen = 0): number {
+  const r = Math.max(0, 8 * (targetLevel - attackerLevel) - resistanceReduction) - spellPen;
+  if (r < 0) {
+    const bonus = -r / (-r + 8 * attackerLevel + 19);
+    return bonus < 0.01 ? 0 : -bonus;
+  }
   return clamp((0.75 * r) / (5 * Math.max(1, attackerLevel)), 0, 0.75);
 }

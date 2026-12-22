@@ -88,9 +88,36 @@ export function availableAbilities(profile: Profile, enc?: Encounter): AbilityId
   return out;
 }
 
+/**
+ * Geschätzte Restzeit des Kampfs gegen den aktuellen Mob: aus seinem Leben und dem Tempo, mit dem es bisher sank.
+ * elapsed und dealt zählen ab Beginn dieses Mobs, nicht ab dem ersten Mob der Kette. `last` ist der Mob davor:
+ * Wer mehrere gleiche Mobs hintereinander tötet, weiß schon beim Pull, wie lange der nächste etwa hält.
+ */
+export function remainingTime(enc: Encounter, elapsed: number, dealt: number, hp: number, last?: { time: number; dealt: number }): number {
+  if (enc.targetHealth === undefined) return enc.duration - elapsed;
+  if (last && last.time > 0) return Math.min(enc.duration - elapsed, (hp * (last.time + elapsed)) / (last.dealt + dealt));
+  if (elapsed < 2 || dealt <= 0) return enc.duration;
+  return Math.min(enc.duration - elapsed, hp / (dealt / elapsed));
+}
+
+export interface ProcDot { proc: WeaponProc; name: string; until: number; nextTick: number; tick: number; interval: number }
+
+/** DoT eines Item- oder Set-Procs starten. Derselbe Proc erneuert seinen DoT, verschiedene Procs laufen nebeneinander. */
+export function startProcDot(list: ProcDot[], proc: WeaponProc, name: string, t: number, total: number, duration: number, interval: number): void {
+  const ticks = Math.max(1, Math.floor(duration / interval));
+  const d = { proc, name, until: t + duration, nextTick: t + interval, tick: total / ticks, interval };
+  const i = list.findIndex((x) => x.proc === proc);
+  if (i >= 0) list[i] = d; else list.push(d);
+}
+
 class Fight {
   t = 0;
   dealt = 0;
+  /** Beginn des Kampfs gegen den aktuellen Mob und bis dahin gemachter Schaden */
+  mobStart = 0;
+  dealtBefore = 0;
+  /** Kampfdauer und Schaden beim Mob davor */
+  lastMob?: { time: number; dealt: number };
   hp: number;
   readonly s: CharStats;
   readonly rng: Rng;
@@ -122,7 +149,7 @@ class Fight {
   berserkUntil = -1;
   dot = { until: -1, nextTick: Infinity, tick: 0 };
   /** Laufende DoTs aus Waffen-Procs (je Proc einer) */
-  procDots: { name: string; until: number; nextTick: number; tick: number; interval: number }[] = [];
+  procDots: ProcDot[] = [];
   totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
   /** Laufzeit der Proc-Buffs (Index wie profile.procBuffs) */
   procBuffUntil: number[] = [];
@@ -166,7 +193,7 @@ class Fight {
     this.rotation = ((p.rotation as AbilityId[] | undefined) ?? DEFAULT_ROTATION).filter((a) => avail.has(a));
     this.useProcs = (p.weapon.procs ?? []).filter((x) => x.use);
     this.magicTaken = enc.curseOfElements ? 1.1 : 1;
-    this.spellResistMult = (1 - levelResistReduction(p.level, enc.targetLevel, enc.curseOfElements ? 75 : 0)) * this.magicTaken;
+    this.spellResistMult = (1 - levelResistReduction(p.level, enc.targetLevel, enc.curseOfElements ? 75 : 0, this.s.spellPen)) * this.magicTaken;
     this.damageVsMult = 1 + ((enc.creatureType && p.setMods?.damageVs?.[enc.creatureType]) || 0) / 100;
   }
 
@@ -242,10 +269,9 @@ class Fight {
     });
   }
 
+  /** Geschätzte Restzeit gegen den aktuellen Mob */
   remainingEstimate(): number {
-    if (this.enc.targetHealth === undefined) return this.enc.duration - this.t;
-    if (this.t < 2 || this.dealt <= 0) return this.enc.duration;
-    return Math.min(this.enc.duration - this.t, this.hp / (this.dealt / this.t));
+    return remainingTime(this.enc, this.t - this.mobStart, this.dealt - this.dealtBefore, this.hp, this.lastMob);
   }
 
   /** Flache Mana-Ersparnis aus Items */
@@ -304,6 +330,7 @@ class Fight {
     const apSpeed = kind === 'ss' ? normalizedSpeed(w) : w.speed;
     let dmg = this.rng.range(w.min, w.max) + this.s.weaponBonusDamage + ((this.ap() + extraAp) / 14) * apSpeed;
     dmg *= 1 + C.weaponMasteryBaseline;
+    if (kind === 'ss') dmg *= 1 + (this.p.setMods?.stormstrikeDamage ?? 0) / 100;
     if (res === 'glance') dmg *= t.glanceFactor;
     if (res === 'crit') dmg *= C.meleeCritMultiplier;
     dmg *= this.armorMult;
@@ -344,17 +371,19 @@ class Fight {
     }
   }
 
-  /** „Chance on hit“-Effekte der Waffe (und von Schmuck/Rüstung), Rate in Procs pro Minute */
-  weaponProcs(trig: ProcTrigger) {
+  /** „Chance on hit“-Effekte der Waffe (und von Schmuck/Rüstung), Rate in Procs pro Minute; bei Zaubern nach Zauberzeit */
+  weaponProcs(trig: ProcTrigger, castTime = 0) {
     const w = this.p.weapon;
+    const spell = trig === 'cast' || trig === 'spell';
+    const per = spell ? Math.max(castTime, 1.5) : w.speed;
     if (!w.procs?.length) return;
     for (let i = 0; i < w.procs.length; i++) {
       const pr = w.procs[i];
       // Benutzen-Effekte lösen nicht pro Treffer aus, sondern bei Abklingzeit (siehe useItems)
       if (pr.use) continue;
-      if (pr.on && !pr.on.includes(trig)) continue;
+      if (pr.on ? !pr.on.includes(trig) : spell) continue;
       if (pr.icd && this.t < (this.procIcd[i] ?? -1)) continue;
-      const chance = pr.chance ?? ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * w.speed) / 60;
+      const chance = pr.chance ?? ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * per) / 60;
       if (!this.rng.chance(Math.min(1, chance))) continue;
       if (pr.icd) this.procIcd[i] = this.t + pr.icd;
       this.fireProc(pr);
@@ -364,17 +393,14 @@ class Fight {
   fireProc(pr: WeaponProc) {
     const name = pr.use ? `Benutzen (${pr.school})` : `Waffen-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school === 'physical' ? 'physisch' : pr.school})`;
     if (pr.kind === 'dot') {
-      const iv = pr.interval ?? 1;
-      const ticks = Math.max(1, Math.floor((pr.duration ?? 6) / iv));
       // Physische Blutungen ignorieren Rüstung; Magie-DoTs müssen treffen
       if (pr.school !== 'physical' && !this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) { this.miss(name); return; }
-      const d = { name, until: this.t + (pr.duration ?? 6), nextTick: this.t + iv, tick: pr.min / ticks, interval: iv };
-      const i = this.procDots.findIndex((x) => x.name === name);
-      if (i >= 0) this.procDots[i] = d; else this.procDots.push(d);
+      startProcDot(this.procDots, pr, name, this.t, pr.min, pr.duration ?? 6, pr.interval ?? 1);
     } else if (pr.school === 'physical') {
       this.deal(name, this.rng.range(pr.min, pr.max) * this.armorMult);
     } else if (this.rng.chance(spellHitChance(this.p.level, this.enc.targetLevel, this.s.spellHit))) {
       this.deal(name, this.rng.range(pr.min, pr.max) * this.spellResistMult);
+      if (pr.extraDot) startProcDot(this.procDots, pr, 'Waffen-Proc (DoT)', this.t, pr.extraDot.total, pr.extraDot.duration, pr.extraDot.interval);
     } else this.miss(name);
   }
 
@@ -415,9 +441,17 @@ class Fight {
     }
   }
 
-  /** Nach einem Zauber: Procs „bei Zauber mit Manakosten“ würfeln (nicht bei kostenlosen Zaubern, nicht bei Stormstrike) */
+  /**
+   * Nach einem Zauber: Procs „bei Zauber mit Manakosten“ würfeln (nicht bei kostenlosen Zaubern, nicht bei Stormstrike),
+   * dazu Item-Procs bei Schadenszaubern (auch kostenlosen)
+   */
   afterCast() {
-    if (this.lastCast.cost > 0 && this.lastCast.spell) this.rollProcBuffs('cast', this.lastCast.castTime);
+    const { cost, castTime, spell } = this.lastCast;
+    if (cost > 0 && spell) {
+      this.rollProcBuffs('cast', castTime);
+      this.weaponProcs('cast', castTime);
+    }
+    if (spell === 'lightningBolt' || spell === 'shock') this.weaponProcs('spell', castTime);
     this.lastCast = { cost: 0, castTime: 0, spell: '' };
   }
 
@@ -558,6 +592,7 @@ class Fight {
           this.ssBuffUntil = -1;
         }
         const d = rankDamage(r, lvl);
+        mult *= 1 + (this.p.setMods?.shockDamage ?? 0) / 100;
         this.spellDamage('Earth Shock', d.min, d.max, SPELLS.earthShock.coeff, true, mult);
         this.afterDamageSpell();
         this.cd.shock = t + this.shockCd();
@@ -571,7 +606,7 @@ class Fight {
         if (!this.spend(this.red('flameShock', this.ccCost(this.shockCost(r.mana))), 'shock')) return false;
         this.afterDamageSpell();
         // Forever: Concussion wirkt nicht auf Flame Shock, Call of Flame schon (Treffer, DoT, Dauer)
-        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + (this.p.setMods?.shockDamage ?? 0) / 100);
         const d = rankDamage(r, lvl);
         if (this.spellDamage('Flame Shock', d.min, d.max, SPELLS.flameShock.coeff, true, mult, 'fire')) {
           const fs = SPELLS.flameShock;
@@ -786,10 +821,13 @@ class Fight {
       }
       const start = this.t;
       const dealtBefore = this.dealt;
+      this.mobStart = start;
+      this.dealtBefore = dealtBefore;
       if (this.log) this.log.push({ t: this.t, type: 'mob', name: chain > 1 ? `Mob ${i + 1}` : 'Kampfbeginn', mana: this.mana });
       if (this.p.pullWithLightningBolt) this.pull();
       this.fightOne(start + this.enc.duration);
       if (!this.alive()) {
+        this.lastMob = { time: this.t - start, dealt: this.dealt - dealtBefore };
         kills++;
         damage += hpEach ?? this.dealt - dealtBefore; // Overkill nicht mitzählen
       } else {
