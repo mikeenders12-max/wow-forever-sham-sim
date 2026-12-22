@@ -45,7 +45,8 @@ for (const [idStr, it] of Object.entries(LOOT.items)) {
   const forest = parseConditional(it.extra).filter((c) => c.forest);
   const st = Object.entries(stats).filter(([, v]) => v).map(([k, v]) => `${k}=${num(v as number)}`).join(',');
   const fr = forest.flatMap((c) => Object.entries(c.stats)).map(([k, v]) => `${k}=${num(v as number)}`).join(',');
-  const pr = procs.map((p) => `{${num(procAverage(p))},${num(p.ppm ?? 0)}}`).join(',');
+  // Feste Chance je Treffer (z. B. Zusatzschaden bei jedem Schlag) als Procs pro Minute, ohne Waffentempo mit 3 s
+  const pr = procs.map((p) => `{${num(procAverage(p))},${num(p.ppm ?? (p.chance !== undefined ? (p.chance * 60) / (it.weapon?.speed ?? 3) : 0))}}`).join(',');
   const bf = applyItemRate(parseProcBuffs(it.extra), id, it.weapon?.speed).map((b) => `{${b.duration},{${Object.entries(b.stats).map(([k, v]) => `${k}=${num(v as number)}`).join(',')}},${num(b.ppm ?? 0)}}`).join(',');
   const w = it.weapon ? `{${it.weapon.min},${it.weapon.max},${it.weapon.speed}}` : 'nil';
   items.push(`[${id}]={${lstr(it.name)},${it.quality},${lstr(it.slot)},${it.reqLevel ?? 0},{${st}},${w},{${pr}},${lstr(it.sub ?? '')},{${fr}},{${bf}}}`);

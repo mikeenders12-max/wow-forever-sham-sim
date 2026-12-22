@@ -1,11 +1,11 @@
 /**
- * Ausdauer und Rüstung als Stat Weights (in AP), getrennt nach Gewichte-Profil.
+ * Ausdauer und Rüstung als Stat Weights (in AP, bei Elementar in Zauberschaden), getrennt nach Gewichte-Profil.
  *
  * Die DPS-Sim kennt kein Sterben, deshalb werden diese zwei Werte hergeleitet statt simuliert:
  *
  * 1. Questen (Durchsatz): Rüstung senkt den Schaden pro Mob und damit die Esspause.
  *    Pro Mob: Zeit = t · (1 + m · (1 − DR) / h), t = Kampfzeit, m = Mob-DPS ungemindert,
- *    h = Heilung pro Sekunde beim Essen. AP verkürzt t (und damit auch den erlittenen Schaden),
+ *    h = Heilung pro Sekunde beim Essen. AP bzw. Zauberschaden verkürzt t (und damit auch den erlittenen Schaden),
  *    Rüstung senkt (1 − DR). Ausdauer ändert den Durchsatz nicht: ein größerer Lebensbalken muss
  *    genauso lange aufgefüllt werden.
  * 2. Überleben (Duell-Gleichwertigkeit): Wer zuerst stirbt, verliert. 1 % mehr effektive HP ist
@@ -17,7 +17,7 @@
 import { lerpTable } from './stats.ts';
 import type { CharStats } from './stats.ts';
 import type { Encounter, Profile } from './types.ts';
-import type { WeightResult, WeightRun } from './weights.ts';
+import { weightRefStat, type WeightResult, type WeightRun } from './weights.ts';
 
 export interface SurvivalProfile {
   id: string;
@@ -68,13 +68,13 @@ export function survivalState(profile: Profile, stats: Pick<CharStats, 'sta' | '
 export interface SurvivalWeights { sta: number; armor: number }
 
 /**
- * Ausdauer und Rüstung in AP für ein Profil.
- * `run`: Ergebnis der Stat Weights (Basis-DPS, DPS je AP, Kampfanteil ohne Trinken).
+ * Ausdauer und Rüstung für ein Profil, in Einheiten des Bezugswerts (AP, bei Elementar Zauberschaden).
+ * `run`: Ergebnis der Stat Weights (Basis-DPS, DPS je Punkt des Bezugswerts, Kampfanteil ohne Trinken).
  */
-export function survivalWeights(profile: Profile, enc: Encounter, st: SurvivalState, run: Pick<WeightRun, 'baseDps' | 'fightShare'> & { dpsPerAp: number }, sp: SurvivalProfile): SurvivalWeights {
+export function survivalWeights(profile: Profile, enc: Encounter, st: SurvivalState, run: Pick<WeightRun, 'baseDps' | 'fightShare'> & { dpsPerRef: number }, sp: SurvivalProfile): SurvivalWeights {
   const A = SURVIVAL_ASSUMPTIONS;
-  // Relativer Gewinn an Kampftempo je AP (Trinkpausen herausgerechnet)
-  const f = run.baseDps > 0 && run.dpsPerAp > 0 ? run.dpsPerAp / run.baseDps / Math.max(0.05, run.fightShare) : 0;
+  // Relativer Gewinn an Kampftempo je Punkt des Bezugswerts (Trinkpausen herausgerechnet)
+  const f = run.baseDps > 0 && run.dpsPerRef > 0 ? run.dpsPerRef / run.baseDps / Math.max(0.05, run.fightShare) : 0;
   if (f <= 0) return { sta: 0, armor: 0 };
 
   let armor = 0;
@@ -103,13 +103,13 @@ export interface WeightProfile { id: string; name: string; desc: string; weights
 
 /** DPS-Weights plus Ausdauer/Rüstung je Gewichte-Profil */
 export function weightProfiles(profile: Profile, enc: Encounter, stats: Pick<CharStats, 'sta' | 'agi'>, run: WeightRun): WeightProfile[] {
-  const apRow = run.weights.find((r) => r.stat === 'ap');
-  const dpsPerAp = apRow?.dpsPerPoint ?? 0;
+  const ref = weightRefStat(profile);
+  const dpsPerRef = run.weights.find((r) => r.stat === ref)?.dpsPerPoint ?? 0;
   const st = survivalState(profile, stats);
   const dps = run.weights.filter((r) => r.stat !== 'sta' && r.stat !== 'armor');
   return SURVIVAL_PROFILES.map((sp) => {
-    const sw = survivalWeights(profile, enc, st, { baseDps: run.baseDps, fightShare: run.fightShare, dpsPerAp }, sp);
-    const row = (stat: 'sta' | 'armor', perAp: number): WeightResult => ({ stat, delta: 0, dpsPerPoint: perAp * dpsPerAp, stdErr: 0, perAp });
+    const sw = survivalWeights(profile, enc, st, { baseDps: run.baseDps, fightShare: run.fightShare, dpsPerRef }, sp);
+    const row = (stat: 'sta' | 'armor', perAp: number): WeightResult => ({ stat, delta: 0, dpsPerPoint: perAp * dpsPerRef, stdErr: 0, perAp });
     return { id: sp.id, name: sp.name, desc: sp.desc, weights: [...dps, row('sta', sw.sta), row('armor', sw.armor)] };
   });
 }

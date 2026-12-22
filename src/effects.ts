@@ -4,7 +4,7 @@
  * - „Chance on hit“-Procs (auch „Equip: Chance on hit“ an Rüstung/Schmuck) → werden im Sim gewürfelt
  */
 import { parseItemTooltip } from './import.ts';
-import type { ConditionalStats, CostKey, CreatureType, Stats, WeaponProc } from './types.ts';
+import type { ConditionalStats, CostKey, CreatureType, SetMods, Stats, WeaponProc } from './types.ts';
 
 export interface UseEffect {
   text: string;
@@ -20,7 +20,8 @@ const USE_STATS: [RegExp, keyof Stats, boolean][] = [
   [/agility by (\d+)/i, 'agi', false],
   [/intellect by (\d+)/i, 'int', false],
   [/spirit by (\d+)/i, 'spi', false],
-  [/critical strike (?:chance )?by (\d+)%/i, 'crit', true],
+  [/critical strike (?:chance )?(?:against them )?by (\d+)%/i, 'crit', true],
+  [/spell hit chance by (\d+)%/i, 'spellHit', true],
   [/chance to hit by (\d+)%/i, 'hit', true],
   [/attack speed by (\d+)%/i, 'haste', true],
   [/restoring (\d+) mana every/i, 'mp5', false],
@@ -32,6 +33,9 @@ const clean = (t: string) => t.replace(/\|4([^:;]+):[^;]*;/g, '$1');
 
 function cooldownSec(raw: string): number | undefined {
   const text = clean(raw);
+  // „(1 Min, 30 Sec Cooldown)“
+  const both = text.match(/(\d+) Min, (\d+) Sec Cooldown/i);
+  if (both) return Number(both[1]) * 60 + Number(both[2]);
   const m = text.match(/\((\d+(?:[.,]\d+)?) (Min|Sec|Hour)s?\.? Cooldown\)/i) ?? text.match(/(\d+(?:[.,]\d+)?) (min|sec|hour)s?\.? cooldown/i);
   if (!m) return undefined;
   const v = Number(m[1].replace(',', '.'));
@@ -75,7 +79,7 @@ export function useAverageStats(effects: UseEffect[]): Partial<Stats> {
 
 /** Durchschnittlicher Schaden pro Proc (ohne Rüstung, Krit oder Resistenz). */
 export function procAverage(p: WeaponProc): number {
-  return (p.min + p.max) / 2;
+  return (p.min + p.max) / 2 + (p.extraDot?.total ?? 0);
 }
 
 /** Zeilen, die ein Effekt-Parser erfasst hat (für „Effekt nicht simuliert“). */
@@ -83,7 +87,7 @@ export function handledEffectTexts(procs: WeaponProc[], uses: UseEffect[]): Set<
   return new Set([...procs.map((p) => p.text), ...uses.map((u) => u.text)]);
 }
 
-const SCHOOL_RE = /causing (\d+)(?: to (\d+))? (Shadow|Fire|Frost|Nature|Arcane|Holy|Physical)? ?damage/i;
+const SCHOOL_RE = /(?:causing|dealing|inflicts?|burning .*? for) (\d+)(?: to (\d+))? (?:total )?(Shadow|Fire|Frost|Nature|Arcane|Holy|Physical)? ?damage/i;
 
 /**
  * „Use:“-Effekte mit Direktschaden (z. B. Blitz für 189-209 Natur, 5 min Abklingzeit).
@@ -109,7 +113,11 @@ export function parseUseDamage(lines: string[] | undefined): WeaponProc[] {
     const m = text.match(SCHOOL_RE);
     if (!m) return;
     const lo = Number(m[1]);
-    out.push({ text, kind: 'direct', school: (m[3]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: lo, max: m[2] ? Number(m[2]) : lo, ppm: 60 / cd, use: true });
+    const extra = text.match(/additional (\d+)(?: \w+)? damage over (\d+) sec/i);
+    out.push({
+      text, kind: 'direct', school: (m[3]?.toLowerCase() ?? 'physical') as WeaponProc['school'], min: lo, max: m[2] ? Number(m[2]) : lo, ppm: 60 / cd, use: true,
+      ...(extra ? { extraDot: { total: Number(extra[1]), duration: Number(extra[2]), interval: 2 } } : {}),
+    });
   });
   return out;
 }
@@ -136,10 +144,42 @@ export function parseConditional(lines: string[] | undefined): ConditionalStats[
     }
     let m = text.match(/damage done to (\w+) by magical spells and effects by up to (\d+)/i);
     if (m && CREATURES[m[1].toLowerCase()]) { out.push({ text, stats: { spellPower: Number(m[2]) }, creature: CREATURES[m[1].toLowerCase()] }); continue; }
-    m = text.match(/\+(\d+) Attack Power when fighting (\w+)/i);
+    m = text.match(/\+(\d+) Attack Power, (doubled|tripled) against (\w+)/i);
+    if (m && CREATURES[m[3].toLowerCase()]) { out.push({ text, stats: { ap: Number(m[1]) * (/doubled/i.test(m[2]) ? 1 : 2) }, creature: CREATURES[m[3].toLowerCase()] }); continue; }
+    // Der Client schreibt „against“, ältere Tooltips „when fighting“
+    m = text.match(/\+(\d+) Attack Power (?:when fighting|against) (\w+)/i);
     if (m && CREATURES[m[2].toLowerCase()]) { out.push({ text, stats: { ap: Number(m[1]) }, creature: CREATURES[m[2].toLowerCase()] }); continue; }
   }
   return out;
+}
+
+/** Prozentboni auf einzelne Zauber („Increases the damage of your Shock spells by 2%“) */
+export function parseItemMods(lines: string[] | undefined): { text: string; mods: SetMods }[] {
+  const out: { text: string; mods: SetMods }[] = [];
+  for (const raw of lines ?? []) {
+    const text = raw.trim();
+    let m = text.match(/increases the damage (?:of|dealt by) your shock spells by (\d+(?:\.\d+)?)%/i);
+    if (m) out.push({ text, mods: { shockDamage: Number(m[1]) } });
+    m = text.match(/increases the damage (?:of|dealt by) your stormstrike(?: ability)? by (\d+(?:\.\d+)?)%/i);
+    if (m) out.push({ text, mods: { stormstrikeDamage: Number(m[1]) } });
+  }
+  return out;
+}
+
+/** Zeilen, die für den Schaden eines Schamanen sicher nichts bringen und deshalb nicht als „nicht simuliert“ gemeldet werden */
+const NO_DAMAGE_RE = new RegExp([
+  'Increased (Defense|Fishing|Herbalism|Mining|Skinning|Daggers|Swords|Two-handed Swords|Bows|Crossbows|Guns|Feral Combat|Axes|Maces|Fist Weapons|Staves)\\b', 'Skinning \\+', 'Lockpicking',
+  'Block', 'chance to (Dodge|Parry)', 'hit chance of .* effects? against you', 'reduces the duration of', 'threat generated', 'stealth',
+  '^(Equip|Use|Chance on hit): (Increases|Minor increase|Swim speed)[^,]*(movement|mount|running|run|swim|swimming) speed', '(Movement|Swim) speed (in|de)creased', 'Underwater Breath', 'with ranged weapons', 'ranged attack power', 'in Cat, Bear',
+  'health (per|every) 5', 'healing done by ((magical )?spells and effects by )?up to \\d+( for all magical spells and effects)?\\.?$', 'damage from falling', 'Immune to', 'Unable to be tracked',
+  'damage done by (Arcane|Frost|Shadow|Holy) spells', 'reduces?d? .*damage taken', 'Pick Pocket', 'Cooking', 'when you are the victim',
+  'Your healing spells|Healing spells have', '(Libram|Judgement|Healing Touch|Regrowth|Rejuvenation|Power Word|Purify|Cleanse|Riptide|Healing Wave|Healing Stream)', 'by your pet',
+].join('|'), 'i');
+
+/** Kann diese Tooltip-Zeile den Schaden beeinflussen (Equip, Use, Chance on hit)? */
+export function mayAffectDamage(line: string): boolean {
+  const t = line.trim();
+  return /^((Equip|Use): |Chance on (melee )?hit)/i.test(t) && !NO_DAMAGE_RE.test(t);
 }
 
 const COST_NAMES: Record<string, CostKey> = {

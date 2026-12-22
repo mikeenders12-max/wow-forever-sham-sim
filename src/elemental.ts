@@ -9,7 +9,8 @@ import { levelResistReduction, spellHitChance } from './combat.ts';
 import { COMBAT_CONSTANTS as C, RACIALS, SPELLS, TALENT_EFFECTS as TE, rankDamage } from './data/shaman.ts';
 import { effectAvg, effectRange, periodicEffect, type DbRank } from './data/spellDb.ts';
 import { Rng } from './rng.ts';
-import { spellCritMult, type FightResult, type LogEntry, type SourceStats } from './sim.ts';
+import { remainingTime, spellCritMult, startProcDot, type FightResult, type LogEntry, type ProcDot, type SourceStats } from './sim.ts';
+import { withSetBonuses } from './sets.ts';
 import { computeStats, rankAt, type CharStats } from './stats.ts';
 import type { EleOptions, Encounter, Profile, WeaponProc } from './types.ts';
 
@@ -44,11 +45,19 @@ interface Cast {
   /** Kostenlos durch Clearcasting? */
   free: boolean;
   lowRank?: boolean;
+  /** Bezahltes Mana und Zustand vor dem Zauber, falls er abgebrochen wird */
+  cost: number;
+  before: { manaMin: number; lastSpend: number };
 }
 
 export class EleFight {
   t = 0;
   dealt = 0;
+  /** Beginn des Kampfs gegen den aktuellen Mob und bis dahin gemachter Schaden */
+  mobStart = 0;
+  dealtBefore = 0;
+  /** Kampfdauer und Schaden beim Mob davor */
+  lastMob?: { time: number; dealt: number };
   hp: number;
   readonly s: CharStats;
   readonly rng: Rng;
@@ -77,13 +86,22 @@ export class EleFight {
   dot = { until: -1, nextTick: Infinity, tick: 0 };
   totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
   procBuffUntil: number[] = [];
+  /** Ende der internen Abklingzeiten (Index wie profile.procBuffs bzw. weapon.procs) */
+  procBuffIcd: number[] = [];
+  procIcd: number[] = [];
+  /** Laufende DoTs aus Item-Procs */
+  procDots: ProcDot[] = [];
+  /** Schadensbonus gegen den Gegnertyp aus Set-Boni */
+  readonly damageVsMult: number;
   readonly useProcs: WeaponProc[];
   sources: Record<string, SourceStats> = {};
   log?: LogEntry[];
   /** Zeit ohne Mana für den nächsten Zauber (OOM) */
   oomTime = 0;
 
-  constructor(p: Profile, enc: Encounter, seed: number, stats?: CharStats) {
+  constructor(profile: Profile, enc: Encounter, seed: number, stats?: CharStats) {
+    // Set-Boni: feste Werte stecken schon in stats (computeStats), hier kommen Procs und Modifikatoren dazu
+    const p = withSetBonuses(profile);
     this.p = p;
     this.enc = enc;
     this.s = stats ?? computeStats(p, enc).stats;
@@ -94,7 +112,8 @@ export class EleFight {
     this.mana = this.s.maxMana;
     this.manaMin = this.mana;
     this.magicTaken = enc.curseOfElements ? 1.1 : 1;
-    this.spellResistMult = (1 - levelResistReduction(p.level, enc.targetLevel, enc.curseOfElements ? 75 : 0)) * this.magicTaken;
+    this.spellResistMult = (1 - levelResistReduction(p.level, enc.targetLevel, enc.curseOfElements ? 75 : 0, this.s.spellPen)) * this.magicTaken;
+    this.damageVsMult = 1 + ((enc.creatureType && p.setMods?.damageVs?.[enc.creatureType]) || 0) / 100;
     this.hitChance = spellHitChance(p.level, enc.targetLevel, this.s.spellHit);
     const avail = new Set(availableEleAbilities(p));
     const rot = (p.rotation as EleAbilityId[] | undefined)?.filter((a) => (ELE_DEFAULT_ROTATION as string[]).includes(a));
@@ -108,6 +127,7 @@ export class EleFight {
   }
 
   deal(name: string, amount: number, crit = false) {
+    if (this.damageVsMult !== 1) amount *= this.damageVsMult;
     const st = this.src(name);
     st.damage += amount;
     st.count++;
@@ -143,16 +163,15 @@ export class EleFight {
   }
 
   spellHaste(): number {
-    let h = this.s.spellHaste;
+    let h = this.s.spellHaste * (1 + (this.p.setMods?.spellHaste ?? 0) / 100);
     if (this.t < this.berserkUntil) h *= 1 + RACIALS.berserking.haste;
     if (this.p.procBuffs) h *= 1 + this.procStat('haste') / 100;
     return h;
   }
 
+  /** Geschätzte Restzeit gegen den aktuellen Mob */
   remaining(): number {
-    if (this.enc.targetHealth === undefined) return this.enc.duration - this.t;
-    if (this.t < 2 || this.dealt <= 0) return this.enc.duration;
-    return Math.min(this.enc.duration - this.t, this.hp / (this.dealt / this.t));
+    return remainingTime(this.enc, this.t - this.mobStart, this.dealt - this.dealtBefore, this.hp, this.lastMob);
   }
 
   manaFrac(): number {
@@ -163,7 +182,7 @@ export class EleFight {
     if (dt <= 0) return;
     let rate = this.s.mp5 / 5;
     if (this.t - this.lastSpend >= 5) rate += this.s.spiritRegen;
-    else rate += this.s.spiritRegen * Math.min(1, TE.mindfulnessPerRank * this.tal('mindfulness'));
+    else rate += this.s.spiritRegen * Math.min(1, TE.mindfulnessPerRank * this.tal('mindfulness') + (this.p.setMods?.castRegen ?? 0) / 100);
     this.mana = Math.min(this.s.maxMana, this.mana + rate * dt);
   }
 
@@ -222,10 +241,10 @@ export class EleFight {
     const name = isCl ? 'Chain Lightning' : c.lowRank ? 'Lightning Bolt (niedriger Rang)' : 'Lightning Bolt';
     const d = rankDamage(c.rank, lvl);
     const mult = 1 + TE.concussionPerRank * this.tal('concussion');
-    const critExtra = this.tal('callOfThunder') > 0 ? TE.callOfThunderCrit : 0;
+    const critExtra = (this.tal('callOfThunder') > 0 ? TE.callOfThunderCrit : 0) + (this.p.setMods?.spellCritBonus?.[isCl ? 'chainLightning' : 'lightningBolt'] ?? 0);
     const flat = this.p.lightningBonus ?? 0;
     const landed = this.nuke(name, d.min, d.max, SPELLS.lightningBolt.coeff, 'nature', mult, critExtra, flat);
-    this.rollProcBuffs(c);
+    this.rollProcs(c);
     this.rollClearcast();
     // Einzelziel: Chain Lightning trifft nur das Ziel, Überladung dort mit einem Drittel der Chance
     const chance = isCl ? this.overloadChance() / 3 : this.overloadChance();
@@ -238,17 +257,59 @@ export class EleFight {
   }
 
   // ------------------------------------------------------------ Items
-  rollProcBuffs(c: Cast) {
-    const list = this.p.procBuffs;
-    if (!list?.length) return;
+  /** Procs nach einem Schadenszauber */
+  rollProcs(c: Cast) {
     // Annahme: PPM auf Zauber nach Zauberzeit (wowsims/forever: „casts priced on their cast time“), Sofortzauber wie GCD
     const castTime = Math.max(C.gcd, (c.rank.castMs ?? 0) / 1000);
+    const spell = c.id === 'flameShock' || c.id === 'earthShock' ? 'shock' : 'lightningBolt';
+    this.rollProcBuffs(castTime, spell, !c.free);
+    this.rollDamageProcs(castTime, true, !c.free);
+  }
+
+  /** Buff-Procs. Mit Auslöser-Angabe (Set-Boni) nur bei „Zauber mit Manakosten“, nie bei Nahkampf-Auslösern. */
+  rollProcBuffs(castTime: number, spell: 'lightningBolt' | 'shock' | 'other', paid: boolean) {
+    const list = this.p.procBuffs;
+    if (!list?.length) return;
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (b.use) continue;
+      if (b.on) {
+        if (!paid || !b.on.includes('cast')) continue;
+        if (b.castSpells && !(b.castSpells as string[]).includes(spell)) continue;
+      } else if (spell === 'other') continue;
+      if (b.icd && this.t < (this.procBuffIcd[i] ?? -1)) continue;
       const chance = b.chance ?? ((b.ppm ?? 1) * castTime) / 60;
-      if (this.rng.chance(Math.min(1, chance))) this.procBuffUntil[i] = this.t + b.duration;
+      if (!this.rng.chance(Math.min(1, chance))) continue;
+      if (b.icd) this.procBuffIcd[i] = this.t + b.icd;
+      if (b.mana) this.mana = Math.min(this.s.maxMana, this.mana + b.mana);
+      else this.procBuffUntil[i] = this.t + b.duration;
     }
+  }
+
+  /** Schadens-Procs von Items und Sets, die Zauber auslösen (damaging: Schadenszauber, paid: mit Manakosten) */
+  rollDamageProcs(castTime: number, damaging: boolean, paid: boolean) {
+    const list = this.p.weapon.procs;
+    if (!list?.length) return;
+    for (let i = 0; i < list.length; i++) {
+      const pr = list[i];
+      if (pr.use || !((damaging && pr.on?.includes('spell')) || (paid && pr.on?.includes('cast')))) continue;
+      if (pr.icd && this.t < (this.procIcd[i] ?? -1)) continue;
+      const chance = pr.chance ?? ((pr.ppm ?? this.p.weaponProcPpm ?? 1) * castTime) / 60;
+      if (!this.rng.chance(Math.min(1, chance))) continue;
+      if (pr.icd) this.procIcd[i] = this.t + pr.icd;
+      this.fireProc(pr);
+    }
+  }
+
+  fireProc(pr: WeaponProc) {
+    const name = pr.use ? `Benutzen (${pr.school})` : `Item-Proc (${pr.kind === 'dot' ? 'DoT' : pr.school})`;
+    if (!this.rng.chance(this.hitChance)) { this.miss(name); return; }
+    if (pr.kind === 'dot') {
+      startProcDot(this.procDots, pr, name, this.t, pr.min, pr.duration ?? 6, pr.interval ?? 1);
+      return;
+    }
+    this.deal(name, this.rng.range(pr.min, pr.max) * this.spellResistMult);
+    if (pr.extraDot) startProcDot(this.procDots, pr, `${pr.use ? 'Benutzen' : 'Item-Proc'} (DoT)`, this.t, pr.extraDot.total, pr.extraDot.duration, pr.extraDot.interval);
   }
 
   useItems() {
@@ -264,10 +325,7 @@ export class EleFight {
     for (const pr of this.useProcs) {
       const key = `use:${pr.text}`;
       if ((this.cd[key] ?? 0) > this.t) continue;
-      if (pr.kind === 'direct' && pr.school !== 'physical') {
-        if (this.rng.chance(this.hitChance)) this.deal(`Benutzen (${pr.school})`, this.rng.range(pr.min, pr.max) * this.spellResistMult);
-        else this.miss(`Benutzen (${pr.school})`);
-      }
+      if (pr.school !== 'physical') this.fireProc(pr);
       this.cd[key] = this.t + 60 / (pr.ppm ?? 1);
     }
   }
@@ -300,15 +358,29 @@ export class EleFight {
   begin(id: EleAbilityId, rank: DbRank, castBase: number, cost: number, gcd: number, free: boolean, lowRank = false): boolean {
     const castTime = castBase / this.spellHaste();
     const end = this.t + castTime;
+    const before = { manaMin: this.manaMin, lastSpend: this.lastSpend };
     if (!free && !this.spend(cost, end)) return false;
     if (free) {
       this.clearcast = false;
     }
-    this.cast = { id, end, rank, free, lowRank };
+    this.cast = { id, end, rank, free, lowRank, cost: free ? 0 : cost, before };
     this.gcdUntil = this.t + gcd;
     if (this.log) this.log.push({ t: this.t, type: 'cast', name: id, mana: this.mana, castEnd: castTime > 0 ? end : undefined, gcdUntil: this.gcdUntil, cdUntil: this.cd[id] });
     if (castTime <= 0) this.finishCast();
     return true;
+  }
+
+  /** Ziel stirbt während des Zaubers: Er wird abgebrochen und kostet dann weder Mana noch Clearcasting oder Abklingzeit. */
+  abortCast() {
+    const c = this.cast;
+    if (!c) return;
+    this.cast = null;
+    // Mana seit Zauberbeginn (Regeneration, Tränke) behalten, nur die Kosten zurückgeben
+    this.mana = Math.min(this.s.maxMana, this.mana + c.cost);
+    this.manaMin = Math.min(c.before.manaMin, this.mana);
+    this.lastSpend = c.before.lastSpend;
+    if (c.free) this.clearcast = true;
+    if (c.id === 'chainLightning') delete this.cd.chainLightning;
   }
 
   ccFree(): boolean {
@@ -325,7 +397,7 @@ export class EleFight {
       case 'lightningMastery':
         if (!ready(id)) return false;
         this.lmUntil = t + SPELLS.lightningMastery.duration;
-        this.cd[id] = t + SPELLS.lightningMastery.cooldown;
+        this.cd[id] = t + SPELLS.lightningMastery.cooldown + (this.p.setMods?.lightningMasteryCd ?? 0);
         if (this.log) this.log.push({ t, type: 'cast', name: id, mana: this.mana, cdUntil: this.cd[id] });
         return true;
       case 'berserking':
@@ -345,6 +417,8 @@ export class EleFight {
         const atk = effectRange(SPELLS.searingTotem.attack[r.rank - 1].effects[0], lvl);
         this.totem = { until: t + (r.db.durationMs ?? 0) / 1000, nextTick: t + SPELLS.searingTotem.firstAttack, min: atk.min, max: atk.max };
         this.gcdUntil = t + C.totemGcd;
+        this.rollProcBuffs(C.gcd, 'other', true);
+        this.rollDamageProcs(C.gcd, false, true);
         if (this.log) this.log.push({ t, type: 'cast', name: id, mana: this.mana, gcdUntil: this.gcdUntil });
         return true;
       }
@@ -404,23 +478,23 @@ export class EleFight {
         this.resolveBolt(c);
         break;
       case 'flameShock': {
-        const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
+        const mult = (1 + TE.callOfFlamePerRank * this.tal('callOfFlame')) * (1 + (this.p.setMods?.shockDamage ?? 0) / 100);
         const d = rankDamage(c.rank, lvl);
         this.cd.shock = this.t + C.shockCooldown - TE.reverberationPerRank * this.tal('reverberation');
-        if (this.nuke('Flame Shock', d.min, d.max, SPELLS.flameShock.coeff, 'fire', mult)) {
+        if (this.nuke('Flame Shock', d.min, d.max, SPELLS.flameShock.coeff, 'fire', mult, this.p.setMods?.spellCritBonus?.flameShock)) {
           const per = periodicEffect(c.rank)!;
           const dur = SPELLS.flameShock.dotDuration + TE.callOfFlameFsDurationPerRank * this.tal('callOfFlame');
           this.dot = { until: this.t + dur, nextTick: this.t + SPELLS.flameShock.tickInterval, tick: (effectAvg(per, lvl) + SPELLS.flameShock.dotCoeffPerTick * this.sp('fire')) * mult };
         }
-        this.rollProcBuffs(c);
+        this.rollProcs(c);
         this.rollClearcast();
         break;
       }
       case 'earthShock': {
         const d = rankDamage(c.rank, lvl);
         this.cd.shock = this.t + C.shockCooldown - TE.reverberationPerRank * this.tal('reverberation');
-        this.nuke('Earth Shock', d.min, d.max, SPELLS.earthShock.coeff, 'nature', 1 + TE.concussionPerRank * this.tal('concussion'));
-        this.rollProcBuffs(c);
+        this.nuke('Earth Shock', d.min, d.max, SPELLS.earthShock.coeff, 'nature', (1 + TE.concussionPerRank * this.tal('concussion')) * (1 + (this.p.setMods?.shockDamage ?? 0) / 100), this.p.setMods?.spellCritBonus?.earthShock);
+        this.rollProcs(c);
         this.rollClearcast();
         break;
       }
@@ -447,6 +521,7 @@ export class EleFight {
     else n = Math.min(n, this.t + 0.1); // nichts zaubern können (Mana): alle 0,1 s neu prüfen
     if (this.dot.until > this.t) n = Math.min(n, this.dot.nextTick);
     if (this.totem.until > this.t) n = Math.min(n, this.totem.nextTick);
+    for (const d of this.procDots) n = Math.min(n, d.nextTick);
     for (const v of Object.values(this.cd)) if (v > this.t && v < n) n = v;
     return n;
   }
@@ -466,6 +541,10 @@ export class EleFight {
         this.deal('Flame Shock (DoT)', this.dot.tick * this.magicTaken);
         this.dot.nextTick += SPELLS.flameShock.tickInterval;
       }
+      for (const d of this.procDots) {
+        if (this.t >= d.nextTick - 1e-9) { this.deal(d.name, d.tick); d.nextTick += d.interval; }
+      }
+      if (this.procDots.length) this.procDots = this.procDots.filter((d) => d.nextTick <= d.until + 1e-9);
       if (this.totem.until > this.t && this.t >= this.totem.nextTick - 1e-9) {
         const mult = 1 + TE.callOfFlamePerRank * this.tal('callOfFlame');
         this.nuke('Searing Totem', this.totem.min, this.totem.max, SPELLS.searingTotem.coeff, 'fire', mult);
@@ -486,13 +565,18 @@ export class EleFight {
         this.t += gap;
         this.hp = hpEach ?? Infinity;
         this.dot = { until: -1, nextTick: Infinity, tick: 0 };
+        this.procDots = [];
         this.totem = { until: -1, nextTick: Infinity, min: 0, max: 0 };
       }
       const start = this.t;
       const before = this.dealt;
+      this.mobStart = start;
+      this.dealtBefore = before;
       if (this.log) this.log.push({ t: this.t, type: 'mob', name: chain > 1 ? `Mob ${i + 1}` : 'Kampfbeginn', mana: this.mana });
       this.fightOne(start + this.enc.duration);
       if (this.hp <= 0) {
+        this.abortCast();
+        this.lastMob = { time: this.t - start, dealt: this.dealt - before };
         kills++;
         damage += hpEach ?? this.dealt - before;
       } else {

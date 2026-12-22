@@ -33,13 +33,15 @@ export interface Stats {
   expertise: number;
   /** Nahkampftempo in % (z. B. Benutzen-Effekte, gemittelt) */
   haste: number;
+  /** Zauberdurchschlag („Your spells pierce N Magical Resistance“) */
+  spellPen: number;
   /** Rüstung von Items (Grundrüstung und Bonusrüstung), nur für die Überlebenswerte */
   armor: number;
 }
 
 export const EMPTY_STATS: Stats = {
   str: 0, agi: 0, sta: 0, int: 0, spi: 0, ap: 0, crit: 0, hit: 0,
-  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0, armor: 0,
+  spellPower: 0, natureSpellPower: 0, fireSpellPower: 0, spellCrit: 0, spellHit: 0, mp5: 0, expertise: 0, haste: 0, spellPen: 0, armor: 0,
 };
 
 export type WeaponType = 'axe' | 'mace' | 'dagger' | 'fist' | 'staff';
@@ -68,13 +70,16 @@ export interface WeaponProc {
   on?: ProcTrigger[];
   /** Interne Abklingzeit in s */
   icd?: number;
+  /** Zusätzlicher DoT nach dem Direktschaden (Gesamtschaden, Dauer und Tick-Abstand in s) */
+  extraDot?: { total: number; duration: number; interval: number };
 }
 
 /**
  * Wodurch ein Proc ausgelöst wird: weißer Schlag, Fähigkeit (Stormstrike), Windfury-Weapon-Treffer,
- * Windfury-Totem-Treffer, Zauber mit Manakosten oder getroffen werden. Ohne Angabe: jeder Nahkampftreffer.
+ * Windfury-Totem-Treffer, Zauber mit Manakosten (cast), jeder Schadenszauber auch ohne Manakosten (spell)
+ * oder getroffen werden. Ohne Angabe: jeder Nahkampftreffer.
  */
-export type ProcTrigger = 'white' | 'ability' | 'wfWeapon' | 'wfTotem' | 'cast' | 'struck';
+export type ProcTrigger = 'white' | 'ability' | 'wfWeapon' | 'wfTotem' | 'cast' | 'spell' | 'struck';
 
 /** „Chance on hit“-Buff (Tempo/AP/Werte auf Zeit), wird im Kampf gewürfelt */
 export interface ProcBuff {
@@ -95,14 +100,19 @@ export interface ProcBuff {
   mana?: number;
 }
 
-/** Modifikatoren aus Set-Boni, die keine Werte sind */
+/** Modifikatoren aus Set-Boni und Items, die keine Werte sind */
 export interface SetMods {
   /** Stormstrike-Abklingzeit in s (negativ = kürzer) */
   stormstrikeCd?: number;
-  /** Zaubertempo in % */
+  /** Lightning-Mastery-Abklingzeit in s (negativ = kürzer), nur Elementar */
+  lightningMasteryCd?: number;
+  /** Zaubertempo in %, soweit es nicht schon über Tempo (gilt für Nahkampf und Zauber) kommt */
   spellHaste?: number;
+  /** Mehr Schaden der Schocks bzw. von Stormstrike in % */
+  shockDamage?: number;
+  stormstrikeDamage?: number;
   /** Zusätzliche Krit-Chance in % je Zauber */
-  spellCritBonus?: Partial<Record<'lightningBolt' | 'earthShock' | 'flameShock', number>>;
+  spellCritBonus?: Partial<Record<'lightningBolt' | 'chainLightning' | 'earthShock' | 'flameShock', number>>;
   /** Schaden gegen Gegnertyp in % */
   damageVs?: Partial<Record<CreatureType, number>>;
   /** Anteil der Mana-Regeneration, der beim Zaubern weiterläuft, in % */
@@ -181,7 +191,7 @@ export interface Profile {
   procBuffs?: ProcBuff[];
   /** Angelegte Teile je Item-Set (Set-ID -> Anzahl); die Boni rechnet src/sets.ts ein */
   itemSets?: Record<string, number>;
-  /** Modifikatoren aus Set-Boni (von withSetBonuses gesetzt) */
+  /** Modifikatoren aus Items (applyGear) und Set-Boni (withSetBonuses) */
   setMods?: SetMods;
   /** Ausweichen/Parieren in % laut Charakterbogen (Export). Wichtig für Improved Stormstrike (Reset bei Ausweichen/Parieren). */
   avoidance?: { dodge: number; parry: number };

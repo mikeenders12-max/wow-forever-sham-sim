@@ -39,7 +39,8 @@ test('The Spiritcaller\'s Rage: Tempo, AP, AP gegen Elementare, Stormstrike −0
   const r = setBonuses({ 2110: 5 });
   assert.equal(r.stats.haste, 1);
   assert.equal(r.stats.ap, 24);
-  assert.deepEqual(r.mods, { spellHaste: 1, stormstrikeCd: -0.5 });
+  // Zaubertempo steckt schon im normalen Tempo und darf nicht ein zweites Mal zählen
+  assert.deepEqual(r.mods, { stormstrikeCd: -0.5 });
   assert.ok(r.conditional.some((c) => c.creature === 'elemental' && c.stats.ap === 36));
   const four = setBonuses({ 2110: 4 });
   assert.equal(four.mods.stormstrikeCd, undefined);

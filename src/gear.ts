@@ -2,12 +2,12 @@
  * Ausrüstung als einzelne Items: aus Tooltips lesen, zu Werten aufsummieren und den
  * Gear-Optimierer („bestes Gear aus den Taschen“) rechnen.
  */
-import { handledEffectTexts, parseConditional, parseProcBuffs, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
+import { handledEffectTexts, mayAffectDamage, parseConditional, parseItemMods, parseProcBuffs, type ProcBuff, parseCostReduction, parseUseDamage, parseUseEffects, useAverageStats, type UseEffect } from './effects.ts';
 import { parseItemTooltip, parseProcs, parseWeaponTooltip } from './import.ts';
 import { applyItemRate } from './data/procRates.ts';
-import { countSetPieces, setOfItem } from './sets.ts';
+import { countSetPieces, mergeMods, setOfItem } from './sets.ts';
 import { simulate } from './sim.ts';
-import type { ConditionalStats, CostKey, Encounter, Profile, Stats, Weapon, WeaponProc } from './types.ts';
+import type { ConditionalStats, CostKey, Encounter, Profile, SetMods, Stats, Weapon, WeaponProc } from './types.ts';
 
 export const GEAR_SLOTS = [
   'head', 'neck', 'shoulder', 'back', 'chest', 'wrist', 'hands', 'waist', 'legs', 'feet',
@@ -51,6 +51,8 @@ export interface GearItem {
   conditional?: ConditionalStats[];
   /** Mana-Ersparnis für Zauber (Totem-Relikte) */
   costReduction?: Partial<Record<CostKey, number>>;
+  /** Prozentboni auf einzelne Zauber */
+  mods?: SetMods;
   tooltip?: string[];
 }
 
@@ -153,7 +155,7 @@ export function parseItem(opts: {
   const reqLevel = req ? Number(req[1]) : undefined;
   const weapon = kind === 'twoHand' || kind === 'oneHand' ? parseWeaponTooltip(lines) : undefined;
   if (weapon?.procs) applyItemRate(weapon.procs, itemId, weapon.speed);
-  const { procs, uses, procBuffs, conditional, costReduction, unmodeled } = itemEffects(lines, weapon, itemId);
+  const { procs, uses, procBuffs, conditional, costReduction, mods, unmodeled } = itemEffects(lines, weapon, itemId);
   let unusable = unusableReason(lines, kind, opts.level);
   if (!unusable && reqLevel && reqLevel > opts.level) unusable = `erst ab Level ${reqLevel}`;
   return {
@@ -173,12 +175,13 @@ export function parseItem(opts: {
     ...(procBuffs.length ? { procBuffs } : {}),
     ...(conditional.length ? { conditional } : {}),
     ...(Object.keys(costReduction).length ? { costReduction } : {}),
+    ...(Object.keys(mods).length ? { mods } : {}),
     tooltip: lines,
   };
 }
 
 /** Effekte eines Items: Procs (außer Waffen-Procs, die stecken in weapon.procs), Benutzen-Buffs, Rest. */
-export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | number): { procs: WeaponProc[]; uses: UseEffect[]; procBuffs: ProcBuff[]; conditional: ConditionalStats[]; costReduction: Partial<Record<CostKey, number>>; unmodeled: string[] } {
+export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | number): { procs: WeaponProc[]; uses: UseEffect[]; procBuffs: ProcBuff[]; conditional: ConditionalStats[]; costReduction: Partial<Record<CostKey, number>>; mods: SetMods; unmodeled: string[] } {
   const procBuffs = applyItemRate(parseProcBuffs(lines), itemId, weapon?.speed);
   const procs = [...(weapon ? [] : applyItemRate(parseProcs(lines), itemId)), ...parseUseDamage(lines)];
   const uses = parseUseEffects(lines);
@@ -187,16 +190,20 @@ export function itemEffects(lines: string[], weapon?: Weapon, itemId?: string | 
   const costReduction: Partial<Record<CostKey, number>> = {};
   for (const c of costs) for (const [k, v] of Object.entries(c.red) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
   const handled = handledEffectTexts([...(weapon?.procs ?? []), ...procs], uses);
-  for (const c of [...conditional, ...costs, ...procBuffs]) handled.add(c.text);
-  const unmodeled = lines.filter((l) => !handled.has(l.trim()) && (/^(Equip: )?(Chance on (melee )?hit|Use):/i.test(l) || /tripled in|when fighting|Humanoids|Undead|Demons|Beasts|mana cost of/i.test(l)));
-  return { procs, uses, procBuffs, conditional, costReduction, unmodeled };
+  const itemMods = parseItemMods(lines);
+  const mods: SetMods = {};
+  for (const m of itemMods) mergeMods(mods, m.mods);
+  for (const c of [...conditional, ...costs, ...procBuffs, ...itemMods]) handled.add(c.text);
+  // Jede Equip-, Use- und Chance-on-hit-Zeile, aus der kein Parser etwas gelesen hat, wird gemeldet
+  const unmodeled = lines.filter((l) => !handled.has(l.trim()) && mayAffectDamage(l) && Object.keys(parseItemTooltip([l])).length === 0);
+  return { procs, uses, procBuffs, conditional, costReduction, mods, unmodeled };
 }
 
 /** Effekte eines gespeicherten Items neu einlesen (nach Parser-Updates). */
 export function refreshItem(it: GearItem): void {
   if (!it.tooltip) return;
-  // Ältere gespeicherte Items: Rüstung aus dem Tooltip nachtragen
-  if (it.stats.armor === undefined) { const a = parseItemTooltip(it.tooltip).armor; if (a) it.stats.armor = a; }
+  // Ältere gespeicherte Items: Werte, die der Parser inzwischen zusätzlich liest
+  it.stats = parseItemTooltip(it.tooltip);
   if (it.weapon) { const p = applyItemRate(parseProcs(it.tooltip), it.itemId, it.weapon.speed); if (p.length) it.weapon.procs = p; else delete it.weapon.procs; }
   const fx = itemEffects(it.tooltip, it.weapon, it.itemId);
   it.unmodeled = fx.unmodeled;
@@ -205,6 +212,7 @@ export function refreshItem(it: GearItem): void {
   if (fx.procBuffs.length) it.procBuffs = fx.procBuffs; else delete it.procBuffs;
   if (fx.conditional.length) it.conditional = fx.conditional; else delete it.conditional;
   if (Object.keys(fx.costReduction).length) it.costReduction = fx.costReduction; else delete it.costReduction;
+  if (Object.keys(fx.mods).length) it.mods = fx.mods; else delete it.mods;
 }
 
 /** Summe der Werte aller angelegten Items */
@@ -233,7 +241,9 @@ export function applyGear(profile: Profile, eq: Equipped, extra: Partial<Stats> 
   const conditional = items.flatMap((it) => it.conditional ?? []);
   const costReduction: Partial<Record<CostKey, number>> = {};
   for (const it of items) for (const [k, v] of Object.entries(it.costReduction ?? {}) as [CostKey, number][]) costReduction[k] = (costReduction[k] ?? 0) + v;
+  const mods = items.reduce<SetMods>((a, it) => mergeMods(a, it.mods ?? {}), {});
   const out: Profile = { ...profile, gear, weapon };
+  if (Object.keys(mods).length) out.setMods = mods; else delete out.setMods;
   // Set-Boni: Teile je Set aus den Item-IDs, eingerechnet in computeStats/Sim (src/sets.ts)
   const itemSets = countSetPieces(items.map((it) => it.itemId));
   if (Object.values(itemSets).some((n) => n >= 2)) out.itemSets = itemSets; else delete out.itemSets;

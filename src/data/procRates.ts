@@ -30,7 +30,8 @@ export function applyItemRate<T extends { ppm?: number; chance?: number; use?: b
   const r = itemProcRate(itemId);
   if (!r) return list;
   for (const p of list) {
-    if (p.use) continue;
+    // Benutzen-Effekte und Effekte mit eigener Chance im Tooltip (auch „jeder Treffer“) behalten ihre Rate
+    if (p.use || (p.chance !== undefined && !p.rateSource)) continue;
     if (r.ppm !== undefined) p.ppm = r.ppm;
     else if (r.chance !== undefined) {
       if (weaponSpeed) p.ppm = (r.chance * 60) / weaponSpeed;

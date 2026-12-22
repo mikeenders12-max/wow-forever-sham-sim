@@ -7,7 +7,9 @@ import { optimizeGear, type Equipped, type GearItem } from '../gear.ts';
 import { optimizeRotation } from '../optimize.ts';
 import { simulate } from '../sim.ts';
 import type { Encounter, Profile, Stats } from '../types.ts';
-import { gearFromExport, simWeaponUpgrades, suggestUpgrades, weightsFromSim, type ItemWeights, type SlotUpgrades, type UpgradeOptions } from '../upgrades.ts';
+import { computeStats } from '../stats.ts';
+import { weightProfiles } from '../survival.ts';
+import { gearFromExport, simSetValue, simWeaponUpgrades, suggestUpgrades, weightsFromSim, type ItemWeights, type SlotUpgrades, type UpgradeOptions } from '../upgrades.ts';
 import { refDpsPerPoint, statWeights } from '../weights.ts';
 
 /** Ziel: DPS auf ±0,05 % genau (95 %) */
@@ -23,11 +25,11 @@ export type Job =
   | ({ type: 'weights' } & Base)
   | ({ type: 'rotation' } & Base)
   | ({ type: 'gear'; equipped: Equipped; pool: GearItem[]; extra: Partial<Stats> } & Base)
-  | ({ type: 'upgrades'; equipped: Equipped; weights?: ItemWeights; dpsPerAp?: number; opts: UpgradeOptions } & Base);
+  | ({ type: 'upgrades'; equipped: Equipped; weights?: ItemWeights; dpsPerAp?: number; wprof?: string; opts: UpgradeOptions } & Base);
 
 export interface UpgradeResult {
   slots: SlotUpgrades[];
-  /** DPS je 1 AP im gewählten Szenario, zum Umrechnen der Gewinne */
+  /** DPS je 1 AP (Elementar: je 1 Zauberschaden) im gewählten Szenario, zum Umrechnen der Gewinne */
   dpsPerAp: number;
   weightsFrom: 'vorhanden' | 'neu berechnet';
 }
@@ -48,7 +50,7 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
       return job.max
         ? statWeights(job.profile, job.enc, MAX_WEIGHT_ITER, 1, {
           target: MAX_WEIGHT,
-          onProgress: (n, worst) => progress(`${n0(n)} Durchläufe je Wert, ungenauester Wert ±${worst.toFixed(2).replace('.', ',')} AP (Ziel ±0,05 AP oder 1 %)`),
+          onProgress: (n, worst) => progress(`${n0(n)} Durchläufe je Wert, ungenauester Wert ±${worst.toFixed(2).replace('.', ',')} ${job.profile.spec === 'elemental' ? 'Zauberschaden' : 'AP'} (Ziel ±0,05 oder 1 %)`),
         })
         : statWeights(job.profile, job.enc, job.iter, 1, { onProgress: (n) => { if (n % 1000 === 0) progress(`${n0(n)} von ${n0(job.iter)} Durchläufen`); } });
     case 'rotation':
@@ -69,7 +71,9 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
       if (!w) {
         progress('Stat Weights für dieses Szenario rechnen …');
         const r = statWeights(job.profile, job.enc, job.iter, 1, { onProgress: (n) => { if (n % 500 === 0) progress(`Stat Weights: ${n0(n)} von ${n0(job.iter)} Durchläufen`); } });
-        w = weightsFromSim(r.weights);
+        // Ausdauer und Rüstung nach dem gewählten Gewichte-Profil (z. B. PvP-Leveln)
+        const profs = weightProfiles(job.profile, job.enc, computeStats(job.profile, job.enc).stats, r);
+        w = weightsFromSim((profs.find((x) => x.id === job.wprof) ?? profs[0]).weights);
         dpsPerAp = refDpsPerPoint(r.weights);
       }
       if (dpsPerAp > 0) w = { ...w, procDps: 1 / dpsPerAp, procPpm: job.profile.weaponProcPpm ?? 1, weaponSpeed: job.profile.weapon.speed };
@@ -77,9 +81,13 @@ export function runJob(job: Job, progress: (note: string) => void): unknown {
       for (const [slot, it] of Object.entries(job.equipped)) if (it?.tooltip) gear[slot] = { link: it.itemId, tooltip: it.tooltip };
       const eq = gearFromExport({ gear });
       progress('Dungeon-Loot bewerten …');
-      const slots = suggestUpgrades(eq, w, job.opts);
+      const opts: UpgradeOptions = {
+        ...job.opts, creature: job.enc.creatureType, forest: job.enc.forest, unit: job.profile.spec === 'elemental' ? 'Zauberschaden' : 'AP',
+        setValue: simSetValue(job.profile, job.enc, w, job.max ? 20_000 : 4000),
+      };
+      const slots = suggestUpgrades(eq, w, opts);
       progress('Waffen simulieren …');
-      const weapon = simWeaponUpgrades(eq, w, job.opts, job.profile, job.enc, { pool: 12, iterations: job.max ? 20_000 : 3000 });
+      const weapon = simWeaponUpgrades(eq, w, opts, job.profile, job.enc, { pool: 12, iterations: job.max ? 20_000 : 3000 });
       if (weapon) {
         const i = slots.findIndex((x) => x.slot === weapon.slot.slot);
         if (i >= 0) slots[i] = weapon.slot;

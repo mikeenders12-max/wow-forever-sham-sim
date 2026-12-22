@@ -7,7 +7,7 @@ import { applyItemRate } from './data/procRates.ts';
 import { COMBAT_CONSTANTS, TALENTS } from './data/shaman.ts';
 import { buffLabel, checkTotals, detectBuffs, type AuraEntry, type DetectedBuffs, type TotalCheck } from './exportBuffs.ts';
 import { GEAR_SLOTS, gearStats, parseItem, type Equipped, type GearItem, type GearSlot } from './gear.ts';
-import type { KnownRankKey, Profile, Race, Stats, Weapon, WeaponProc, WeaponType } from './types.ts';
+import type { KnownRankKey, ProcTrigger, Profile, Race, Stats, Weapon, WeaponProc, WeaponType } from './types.ts';
 
 interface ExportStat { base?: number; total?: number; pos?: number; neg?: number }
 interface ExportTalent { name?: string; rank?: number }
@@ -48,29 +48,78 @@ const SCHOOLS: Record<string, WeaponProc['school']> = {
   shadow: 'shadow', fire: 'fire', frost: 'frost', nature: 'nature', arcane: 'arcane', holy: 'holy', holyfire: 'holy', physical: 'physical',
 };
 
-/** Liest Schadens-Procs („Chance on hit: …“). Andere Effekte (Heilung, Debuffs) bleiben außen vor. */
+const MELEE_AND_SPELL: ProcTrigger[] = ['white', 'ability', 'wfWeapon', 'wfTotem', 'spell'];
+
+/** Auslöser vor der Wirkung; `on` leer = jeder Nahkampftreffer */
+const PROC_TRIGGERS: { re: RegExp; on?: ProcTrigger[]; always?: boolean }[] = [
+  { re: /^(?:Equip:\s*)?Chance on (?:melee )?hit:?\s*(?:to\s+)?(.*)$/i },
+  { re: /^Equip:\s*(?:Your\s+)?(?:melee (?:and ranged )?)?attacks have a chance to (.*)$/i },
+  { re: /^Equip:\s*Chance to ((?:discharge|decapitate)\b.*)$/i },
+  { re: /^Equip:\s*Chance on (?:harmful spell ?cast|landing a damaging spell) to (.*)$/i, on: ['spell'] },
+  { re: /^Equip:\s*Harmful spell casts have a chance to (.*)$/i, on: ['spell'] },
+  // Fester Zusatzschaden bei jedem Treffer bzw. Zauber
+  { re: /^Equip:\s*Melee attacks with this weapon (deal \d.*)$/i, always: true },
+  { re: /^Equip:\s*Your melee weapon attacks (deal \d.*)$/i, always: true },
+  { re: /^Equip:\s*(Adds \d+ \w+ damage) to your melee attacks/i, always: true },
+  { re: /^Equip:\s*Harmful spell casts (sear the target for \d.*)$/i, on: ['spell'], always: true },
+  { re: /^Equip:\s*Spells and attacks (deal \d.*)$/i, on: MELEE_AND_SPELL, always: true },
+];
+
+const SCHOOL_WORDS = '(?:(Shadow|Fire|Frost|Nature|Arcane|Holyfire|Holy|Physical)(?: or \\w+)? )?';
+const DOT_RE = new RegExp(`(\\d+) ${SCHOOL_WORDS}damage every (\\d+) sec\\b.*? for (\\d+) sec`, 'i');
+const DIRECT_RE = new RegExp(`(\\d+)(?: to (\\d+))? ${SCHOOL_WORDS}damage`, 'i');
+
+/** Feste Chance und interne Abklingzeit aus „(Proc chance: 15%, 3s cooldown)“ */
+function procLimits(text: string): Pick<WeaponProc, 'chance' | 'icd'> {
+  const chance = text.match(/Proc chance: (\d+(?:\.\d+)?)%/i);
+  const cd = text.match(/(\d+(?:\.\d+)?)(ms|s|m) cooldown\)/i);
+  const unit: Record<string, number> = { ms: 0.001, s: 1, m: 60 };
+  return {
+    ...(chance ? { chance: Number(chance[1]) / 100 } : {}),
+    ...(cd ? { icd: Number(cd[1]) * unit[cd[2].toLowerCase()] } : {}),
+  };
+}
+
+/** Schaden aus dem Wirkungstext. Nur der erste Satz zählt, danach folgen Boni gegen einzelne Gegner. */
+function procDamage(body: string): Omit<WeaponProc, 'text'> | undefined {
+  const t = body.replace(/\s*\([^()]*(?:cooldown|proc chance)[^()]*\)/ig, '').split(/\.\s+(?=[A-Z])/)[0];
+  // Heilung, Debuffs, Stuns usw. sind kein Schaden
+  if (/\bheals?\b|restores|reduces|absorb|^increas/i.test(t)) return undefined;
+  const dot = (school: WeaponProc['school'], total: number, duration: number, interval: number) => ({ kind: 'dot' as const, school, min: total, max: total, duration, interval });
+  const school = (s: string | undefined) => SCHOOLS[(s ?? 'physical').toLowerCase()] ?? 'physical';
+  let m = t.match(/bleed for (\d+) damage over (\d+) sec/i);
+  if (m) return dot('physical', Number(m[1]), Number(m[2]), 1);
+  m = t.match(DOT_RE);
+  if (m) return dot(school(m[2]), Number(m[1]) * Math.floor(Number(m[4]) / Number(m[3])), Number(m[4]), Number(m[3]));
+  // Lebensentzug ist Schattenschaden
+  m = t.match(/(\d+) (?:health|life)(?: and mana)? every (\d+) sec\w*\b.*? for (\d+) sec/i);
+  if (m) return dot('shadow', Number(m[1]) * Math.floor(Number(m[3]) / Number(m[2])), Number(m[3]), Number(m[2]));
+  m = t.match(/steals? (\d+)(?: to (\d+))? life(?:.*? over (\d+) sec)?/i);
+  if (m) {
+    if (m[3]) return dot('shadow', Number(m[1]), Number(m[3]), 2);
+    return { kind: 'direct', school: 'shadow', min: Number(m[1]), max: Number(m[2] ?? m[1]) };
+  }
+  m = t.match(DIRECT_RE);
+  if (!m) return undefined;
+  // „51 Fire damage and an additional 12 damage over 6 sec“ (Tick-Abstand steht nicht dabei: 2 s angenommen)
+  const extra = t.match(/additional (\d+)(?: \w+)? damage over (\d+) sec/i);
+  return {
+    kind: 'direct', school: school(m[3]), min: Number(m[1]), max: Number(m[2] ?? m[1]),
+    ...(extra ? { extraDot: { total: Number(extra[1]), duration: Number(extra[2]), interval: 2 } } : {}),
+  };
+}
+
+/** Liest Schadens-Procs („Chance on hit: …“, „… have a chance to deal …“, fester Schaden je Treffer). Heilung und Debuffs bleiben außen vor. */
 export function parseProcs(lines: string[] | undefined): WeaponProc[] {
   const out: WeaponProc[] = [];
   for (const raw of lines ?? []) {
     const text = raw.trim();
-    const m0 = text.match(/^(?:Equip:\s*)?Chance on (?:melee )?hit:?\s*(?:to\s+)?(.*)$/i);
-    if (!m0) continue;
-    const t = m0[1];
-    // Heilung, Debuffs, Stuns usw. sind kein Schaden
-    if (/\bheals?\b|restores|reduces|increas/i.test(t)) continue;
-    let m = t.match(/bleed for (\d+) damage over (\d+) sec/i);
-    if (m) { const total = Number(m[1]); out.push({ text, kind: 'dot', school: 'physical', min: total, max: total, duration: Number(m[2]), interval: 1 }); continue; }
-    m = t.match(/(\d+) (Shadow|Fire|Frost|Nature|Arcane|Holy|Physical)? ?damage every (\d+) sec for (\d+) sec/i);
-    if (m) {
-      const per = Number(m[1]); const iv = Number(m[3]); const dur = Number(m[4]);
-      const total = per * Math.floor(dur / iv);
-      out.push({ text, kind: 'dot', school: SCHOOLS[(m[2] ?? 'physical').toLowerCase()] ?? 'physical', min: total, max: total, duration: dur, interval: iv });
-      continue;
-    }
-    m = t.match(/(\d+)(?: to (\d+))? ?(Shadow|Fire|Frost|Nature|Arcane|Holy|Holyfire|Physical)? damage/i);
-    if (m) {
-      const lo = Number(m[1]);
-      out.push({ text, kind: 'direct', school: SCHOOLS[(m[3] ?? 'physical').toLowerCase()] ?? 'physical', min: lo, max: m[2] ? Number(m[2]) : lo });
+    for (const trig of PROC_TRIGGERS) {
+      const m = text.match(trig.re);
+      if (!m) continue;
+      const dmg = procDamage(m[1]);
+      if (dmg) out.push({ text, ...dmg, ...(trig.on ? { on: trig.on } : {}), ...procLimits(text), ...(trig.always ? { chance: 1 } : {}) });
+      break;
     }
   }
   return out;
@@ -121,9 +170,13 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
     if (m) { add('mp5', Number(m[1])); continue; }
     if (!/^(Equip|Anlegen):/i.test(line)) continue;
     m = line.match(/\+(\d+) Attack Power/i);
-    if (m && !/when fighting|in Cat|Bear|against|ranged/i.test(line)) add('ap', Number(m[1]));
+    // „+30 Attack Power, doubled against X“: die einfache Menge gilt immer, den Rest liest parseConditional
+    if (m && (/Attack Power, (?:doubled|tripled) against/i.test(line) || !/when fighting|in Cat|Bear|against|ranged/i.test(line))) add('ap', Number(m[1]));
     m = line.match(/critical strike by (\d+(?:\.\d+)?)%/i);
     if (m && !/spells/i.test(line)) add('crit', Number(m[1]));
+    // Nur Nahkampf und Distanz: Krit im Gear gilt sonst auch für Zauber, der negative Zauberteil hebt das auf
+    m = line.match(/critical strike with melee and ranged attacks by (\d+(?:\.\d+)?)%/i);
+    if (m) { add('crit', Number(m[1])); add('spellCrit', -Number(m[1])); }
     m = line.match(/critical strike with spells by (\d+(?:\.\d+)?)%/i);
     if (m) add('spellCrit', Number(m[1]));
     m = line.match(/chance to hit by (\d+(?:\.\d+)?)%/i);
@@ -137,6 +190,14 @@ export function parseItemTooltip(lines: string[] | undefined): Partial<Stats> {
     if (m && !/Humanoids|Undead|Demons|Beasts|Elementals|Dragonkin/i.test(line) && !/Increases healing done by/i.test(line)) {
       add('spellPower', Number(m[1]));
     }
+    m = line.match(/increases your attack speed and casting speed by (\d+(?:\.\d+)?)%/i);
+    if (m) add('haste', Number(m[1]));
+    m = line.match(/your spells pierce (\d+) magical resistance/i);
+    if (m) add('spellPen', Number(m[1]));
+    m = line.match(/decreases the magical resistances of your spell targets by (\d+)/i);
+    if (m) add('spellPen', Number(m[1]));
+    m = line.match(/damage and healing done by up to (\d+) for all magical spells/i);
+    if (m) add('spellPower', Number(m[1]));
     // Ältere Classic-Formulierungen
     m = line.match(/healing done by up to \d+ and damage done by up to (\d+)/i);
     if (m) add('spellPower', Number(m[1]));
