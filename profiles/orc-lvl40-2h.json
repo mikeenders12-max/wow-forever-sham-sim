@@ -1,0 +1,12 @@
+{
+  "name": "Orc Level 40, Zweihänder mit Stormstrike",
+  "level": 40,
+  "race": "orc",
+  "weapon": { "min": 80, "max": 121, "speed": 3.5, "twoHand": true, "type": "axe" },
+  "gear": { "str": 45, "agi": 20, "sta": 45, "int": 25, "crit": 1 },
+  "talents": { "thunderingStrikes": 5, "mentalDexterity": 3, "elementalWeapons": 3, "improvedLightningShield": 3, "shamanisticFocus": 1, "flurry": 4, "stormstrike": 1, "improvedStormstrike": 1, "ancestralKnowledge": 5, "concussion": 5 },
+  "imbue": "rockbiter",
+  "buffs": ["strengthOfEarth3"],
+  "consumables": ["elixirOfAgility", "solidSharpeningStone"],
+  "pullWithLightningBolt": true
+}

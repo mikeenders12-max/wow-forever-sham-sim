@@ -1,0 +1,70 @@
+{
+  "name": "Mike – Troll Level 52 (Export 2026-12-04)",
+  "level": 52,
+  "race": "troll",
+  "baseStats": {
+    "str": 77,
+    "agi": 48,
+    "sta": 82,
+    "int": 71,
+    "spi": 87
+  },
+  "weapon": {
+    "min": 117,
+    "max": 176,
+    "speed": 3.2,
+    "twoHand": true,
+    "type": "axe"
+  },
+  "gear": {
+    "int": 90,
+    "spi": 56,
+    "ap": 48,
+    "sta": 26,
+    "str": 54,
+    "crit": 2,
+    "agi": 44,
+    "spellPower": 26,
+    "hit": 0.7
+  },
+  "talents": {
+    "tidalFocus": 5,
+    "mindfulness": 3,
+    "maelstromWeapon": 1,
+    "improvedStormstrike": 2,
+    "stormstrike": 1,
+    "mentalQuickness": 2,
+    "spiritWeapons": 1,
+    "flurry": 5,
+    "anticipation": 1,
+    "shamanisticFocus": 1,
+    "elementalWeapons": 3,
+    "improvedGhostWolf": 2,
+    "thunderingStrikes": 5,
+    "mentalDexterity": 3,
+    "ancestralKnowledge": 2,
+    "reverberation": 2,
+    "elementalFocus": 1,
+    "elementalDevastation": 3,
+    "convection": 5
+  },
+  "bonusTalentPoints": 5,
+  "knownRanks": {
+    "flametongue": 4,
+    "lightningShield": 6,
+    "rockbiter": 5,
+    "windfuryTotem": 3,
+    "windfuryWeapon": 3,
+    "earthShock": 6,
+    "fireNova": 4,
+    "flameShock": 4,
+    "lightningBolt": 9,
+    "searingTotem": 5
+  },
+  "imbue": "rockbiter",
+  "buffs": [
+    "strengthOfEarth3"
+  ],
+  "consumables": [],
+  "pullWithLightningBolt": true
+}

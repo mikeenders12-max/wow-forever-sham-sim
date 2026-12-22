@@ -1,0 +1,2259 @@
+{
+ "meta": {
+  "quelle": "wowsims/forever sim/core/spelldata/spells_auto_gen.go (Spieldaten Build 1.60.1.71139)",
+  "lizenz": "MIT, Copyright (c) 2022 wowsims team – https://github.com/wowsims/forever",
+  "erzeugt": "2026-12-05"
+ },
+ "spells": {
+  "lightningBolt": [
+   {
+    "id": 403,
+    "rank": 1,
+    "level": 1,
+    "baseLevel": 1,
+    "maxLevel": 6,
+    "cost": 15,
+    "castMs": 1500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 16,
+      "ppl": 0.1,
+      "variance": 0.142857,
+      "coef": 0.429,
+      "baseLevel": 1,
+      "maxLevel": 6,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 529,
+    "rank": 2,
+    "level": 8,
+    "baseLevel": 8,
+    "maxLevel": 13,
+    "cost": 30,
+    "castMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 30,
+      "ppl": 0.1,
+      "variance": 0.142857,
+      "coef": 0.571,
+      "baseLevel": 8,
+      "maxLevel": 13,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 548,
+    "rank": 3,
+    "level": 14,
+    "baseLevel": 14,
+    "maxLevel": 19,
+    "cost": 45,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 52,
+      "ppl": 0.3,
+      "variance": 0.163265,
+      "coef": 0.714,
+      "baseLevel": 14,
+      "maxLevel": 19,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 915,
+    "rank": 4,
+    "level": 20,
+    "baseLevel": 20,
+    "maxLevel": 25,
+    "cost": 60,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 73,
+      "ppl": 0.5,
+      "variance": 0.134831,
+      "coef": 0.714,
+      "baseLevel": 20,
+      "maxLevel": 25,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 943,
+    "rank": 5,
+    "level": 26,
+    "baseLevel": 26,
+    "maxLevel": 31,
+    "cost": 85,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 109,
+      "ppl": 0.7,
+      "variance": 0.134328,
+      "coef": 0.714,
+      "baseLevel": 26,
+      "maxLevel": 31,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6041,
+    "rank": 6,
+    "level": 32,
+    "baseLevel": 32,
+    "maxLevel": 37,
+    "cost": 110,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 148,
+      "ppl": 1,
+      "variance": 0.120219,
+      "coef": 0.714,
+      "baseLevel": 32,
+      "maxLevel": 37,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10391,
+    "rank": 7,
+    "level": 38,
+    "baseLevel": 38,
+    "maxLevel": 43,
+    "cost": 135,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 194,
+      "ppl": 1,
+      "variance": 0.116183,
+      "coef": 0.714,
+      "baseLevel": 38,
+      "maxLevel": 43,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10392,
+    "rank": 8,
+    "level": 44,
+    "baseLevel": 44,
+    "maxLevel": 49,
+    "cost": 160,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 240,
+      "ppl": 1.5,
+      "variance": 0.113712,
+      "coef": 0.714,
+      "baseLevel": 44,
+      "maxLevel": 49,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 15207,
+    "rank": 9,
+    "level": 50,
+    "baseLevel": 50,
+    "maxLevel": 55,
+    "cost": 190,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 295,
+      "ppl": 1.6,
+      "variance": 0.11413,
+      "coef": 0.714,
+      "baseLevel": 50,
+      "maxLevel": 55,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 15208,
+    "rank": 10,
+    "level": 56,
+    "baseLevel": 56,
+    "maxLevel": 61,
+    "cost": 220,
+    "castMs": 2500,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 353,
+      "ppl": 2.1,
+      "variance": 0.108352,
+      "coef": 0.714,
+      "baseLevel": 56,
+      "maxLevel": 61,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "lightningBoltOverload": [
+   {
+    "id": 408439,
+    "rank": 1,
+    "level": 1,
+    "baseLevel": 1,
+    "maxLevel": 6,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 8,
+      "ppl": 0.05,
+      "variance": 0.142857,
+      "coef": 0.2145,
+      "baseLevel": 1,
+      "maxLevel": 6,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408440,
+    "rank": 2,
+    "level": 8,
+    "baseLevel": 8,
+    "maxLevel": 13,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 15,
+      "ppl": 0.05,
+      "variance": 0.142857,
+      "coef": 0.2855,
+      "baseLevel": 8,
+      "maxLevel": 13,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408441,
+    "rank": 3,
+    "level": 14,
+    "baseLevel": 14,
+    "maxLevel": 19,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 26,
+      "ppl": 0.15,
+      "variance": 0.163265,
+      "coef": 0.357,
+      "baseLevel": 14,
+      "maxLevel": 19,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408442,
+    "rank": 4,
+    "level": 20,
+    "baseLevel": 20,
+    "maxLevel": 25,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 36.5,
+      "ppl": 0.25,
+      "variance": 0.134831,
+      "coef": 0.357,
+      "baseLevel": 20,
+      "maxLevel": 25,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408443,
+    "rank": 5,
+    "level": 26,
+    "baseLevel": 26,
+    "maxLevel": 31,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 54.5,
+      "ppl": 0.35,
+      "variance": 0.134328,
+      "coef": 0.357,
+      "baseLevel": 26,
+      "maxLevel": 31,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408472,
+    "rank": 6,
+    "level": 32,
+    "baseLevel": 32,
+    "maxLevel": 37,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 74,
+      "ppl": 0.5,
+      "variance": 0.120879,
+      "coef": 0.357,
+      "baseLevel": 32,
+      "maxLevel": 37,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408473,
+    "rank": 7,
+    "level": 38,
+    "baseLevel": 38,
+    "maxLevel": 43,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 97,
+      "ppl": 0.5,
+      "variance": 0.125,
+      "coef": 0.357,
+      "baseLevel": 38,
+      "maxLevel": 43,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408474,
+    "rank": 8,
+    "level": 44,
+    "baseLevel": 44,
+    "maxLevel": 49,
+    "castMs": 3000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 120,
+      "ppl": 0.75,
+      "variance": 0.114094,
+      "coef": 0.357,
+      "baseLevel": 44,
+      "maxLevel": 49,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408475,
+    "rank": 9,
+    "level": 50,
+    "baseLevel": 50,
+    "maxLevel": 55,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 147.5,
+      "ppl": 0.8,
+      "variance": 0.119565,
+      "coef": 0.357,
+      "baseLevel": 50,
+      "maxLevel": 55,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408477,
+    "rank": 10,
+    "level": 56,
+    "baseLevel": 56,
+    "maxLevel": 61,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 176.5,
+      "ppl": 1.05,
+      "variance": 0.113122,
+      "coef": 0.357,
+      "baseLevel": 56,
+      "maxLevel": 61,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "chainLightning": [
+   {
+    "id": 421,
+    "rank": 1,
+    "level": 32,
+    "baseLevel": 32,
+    "maxLevel": 37,
+    "cost": 245,
+    "castMs": 2500,
+    "cdMs": 6000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 215,
+      "ppl": 1.4,
+      "variance": 0.127451,
+      "coef": 0.714,
+      "baseLevel": 32,
+      "maxLevel": 37,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 930,
+    "rank": 2,
+    "level": 40,
+    "baseLevel": 40,
+    "maxLevel": 45,
+    "cost": 360,
+    "castMs": 2500,
+    "cdMs": 6000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 348,
+      "ppl": 2.2,
+      "variance": 0.115646,
+      "coef": 0.714,
+      "baseLevel": 40,
+      "maxLevel": 45,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 2860,
+    "rank": 3,
+    "level": 48,
+    "baseLevel": 48,
+    "maxLevel": 53,
+    "cost": 425,
+    "castMs": 2500,
+    "cdMs": 6000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 428,
+      "ppl": 2.7,
+      "variance": 0.114713,
+      "coef": 0.714,
+      "baseLevel": 48,
+      "maxLevel": 53,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 10605,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "maxLevel": 61,
+    "cost": 495,
+    "castMs": 2500,
+    "cdMs": 6000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 510,
+      "ppl": 3.3,
+      "variance": 0.111111,
+      "coef": 0.714,
+      "baseLevel": 56,
+      "maxLevel": 61,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   }
+  ],
+  "chainLightningOverload": [
+   {
+    "id": 408479,
+    "rank": 1,
+    "level": 32,
+    "baseLevel": 32,
+    "maxLevel": 37,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 107.5,
+      "ppl": 0.7,
+      "variance": 0.137255,
+      "coef": 0.357,
+      "baseLevel": 32,
+      "maxLevel": 37,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 408481,
+    "rank": 2,
+    "level": 40,
+    "baseLevel": 40,
+    "maxLevel": 45,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 174,
+      "ppl": 1.1,
+      "variance": 0.122449,
+      "coef": 0.357,
+      "baseLevel": 40,
+      "maxLevel": 45,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 408482,
+    "rank": 3,
+    "level": 48,
+    "baseLevel": 48,
+    "maxLevel": 53,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 214,
+      "ppl": 1.35,
+      "variance": 0.115,
+      "coef": 0.357,
+      "baseLevel": 48,
+      "maxLevel": 53,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   },
+   {
+    "id": 408484,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "maxLevel": 61,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 255,
+      "ppl": 1.65,
+      "variance": 0.114943,
+      "coef": 0.357,
+      "baseLevel": 56,
+      "maxLevel": 61,
+      "chainTargets": 3,
+      "chainAmp": 0.7
+     }
+    ]
+   }
+  ],
+  "earthShock": [
+   {
+    "id": 8042,
+    "rank": 1,
+    "level": 4,
+    "baseLevel": 4,
+    "maxLevel": 9,
+    "cost": 30,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 20,
+      "ppl": 0.5,
+      "variance": 0.111111,
+      "coef": 0.386,
+      "baseLevel": 4,
+      "maxLevel": 9,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 4,
+      "maxLevel": 9,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8044,
+    "rank": 2,
+    "level": 8,
+    "baseLevel": 8,
+    "maxLevel": 13,
+    "cost": 50,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 36,
+      "ppl": 0.7,
+      "variance": 0.060606,
+      "coef": 0.386,
+      "baseLevel": 8,
+      "maxLevel": 13,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 8,
+      "maxLevel": 13,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8045,
+    "rank": 3,
+    "level": 14,
+    "baseLevel": 14,
+    "maxLevel": 19,
+    "cost": 85,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 67,
+      "ppl": 0.9,
+      "variance": 0.064516,
+      "coef": 0.386,
+      "baseLevel": 14,
+      "maxLevel": 19,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 14,
+      "maxLevel": 19,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8046,
+    "rank": 4,
+    "level": 24,
+    "baseLevel": 24,
+    "maxLevel": 29,
+    "cost": 145,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 130,
+      "ppl": 1.1,
+      "variance": 0.065041,
+      "coef": 0.386,
+      "baseLevel": 24,
+      "maxLevel": 29,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 24,
+      "maxLevel": 29,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10412,
+    "rank": 5,
+    "level": 36,
+    "baseLevel": 36,
+    "maxLevel": 41,
+    "cost": 240,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 242,
+      "ppl": 1.3,
+      "variance": 0.060345,
+      "coef": 0.386,
+      "baseLevel": 36,
+      "maxLevel": 41,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 36,
+      "maxLevel": 41,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10413,
+    "rank": 6,
+    "level": 48,
+    "baseLevel": 48,
+    "maxLevel": 53,
+    "cost": 345,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 383,
+      "ppl": 1.6,
+      "variance": 0.059459,
+      "coef": 0.386,
+      "baseLevel": 48,
+      "maxLevel": 53,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 48,
+      "maxLevel": 53,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10414,
+    "rank": 7,
+    "level": 60,
+    "baseLevel": 60,
+    "maxLevel": 65,
+    "cost": 450,
+    "cdMs": 6000,
+    "durationMs": 2000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 531,
+      "ppl": 3.4,
+      "variance": 0.052731,
+      "coef": 0.386,
+      "baseLevel": 60,
+      "maxLevel": 65,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_INTERRUPT_CAST",
+      "baseLevel": 60,
+      "maxLevel": 65,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "flameShock": [
+   {
+    "id": 8050,
+    "rank": 1,
+    "level": 10,
+    "baseLevel": 10,
+    "maxLevel": 15,
+    "cost": 55,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 25,
+      "ppl": 0.8,
+      "coef": 0.214,
+      "baseLevel": 10,
+      "maxLevel": 15,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 7,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 10,
+      "maxLevel": 15,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 10,
+      "maxLevel": 15,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8052,
+    "rank": 2,
+    "level": 18,
+    "baseLevel": 18,
+    "maxLevel": 23,
+    "cost": 95,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 51,
+      "ppl": 1,
+      "coef": 0.214,
+      "baseLevel": 18,
+      "maxLevel": 23,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 12,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 18,
+      "maxLevel": 23,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 18,
+      "maxLevel": 23,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8053,
+    "rank": 3,
+    "level": 28,
+    "baseLevel": 28,
+    "maxLevel": 33,
+    "cost": 160,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 95,
+      "ppl": 1.2,
+      "coef": 0.214,
+      "baseLevel": 28,
+      "maxLevel": 33,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 24,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 28,
+      "maxLevel": 33,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 28,
+      "maxLevel": 33,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10447,
+    "rank": 4,
+    "level": 40,
+    "baseLevel": 40,
+    "maxLevel": 45,
+    "cost": 250,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 164,
+      "ppl": 1.4,
+      "coef": 0.214,
+      "baseLevel": 40,
+      "maxLevel": 45,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 42,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 40,
+      "maxLevel": 45,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 40,
+      "maxLevel": 45,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10448,
+    "rank": 5,
+    "level": 52,
+    "baseLevel": 52,
+    "maxLevel": 57,
+    "cost": 345,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 245,
+      "ppl": 1.7,
+      "coef": 0.214,
+      "baseLevel": 52,
+      "maxLevel": 57,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 64,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 52,
+      "maxLevel": 57,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 52,
+      "maxLevel": 57,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 29228,
+    "rank": 6,
+    "level": 60,
+    "baseLevel": 60,
+    "maxLevel": 67,
+    "cost": 410,
+    "cdMs": 6000,
+    "durationMs": 12000,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 292,
+      "ppl": 3.8,
+      "coef": 0.214,
+      "baseLevel": 60,
+      "maxLevel": 67,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_PERIODIC_DAMAGE",
+      "base": 80,
+      "coef": 0.1,
+      "periodMs": 3000,
+      "baseLevel": 60,
+      "maxLevel": 67,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_DUMMY",
+      "baseLevel": 60,
+      "maxLevel": 67,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "frostShock": [
+   {
+    "id": 8056,
+    "rank": 1,
+    "level": 20,
+    "baseLevel": 20,
+    "maxLevel": 25,
+    "cost": 115,
+    "cdMs": 6000,
+    "durationMs": 8000,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_MOD_DECREASE_SPEED",
+      "base": -50,
+      "baseLevel": 20,
+      "maxLevel": 25,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 98,
+      "ppl": 0.9,
+      "variance": 0.065217,
+      "coef": 0.386,
+      "baseLevel": 20,
+      "maxLevel": 25,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8058,
+    "rank": 2,
+    "level": 34,
+    "baseLevel": 34,
+    "maxLevel": 39,
+    "cost": 225,
+    "cdMs": 6000,
+    "durationMs": 8000,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_MOD_DECREASE_SPEED",
+      "base": -50,
+      "baseLevel": 34,
+      "maxLevel": 39,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 222,
+      "ppl": 1.3,
+      "variance": 0.065728,
+      "coef": 0.386,
+      "baseLevel": 34,
+      "maxLevel": 39,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10472,
+    "rank": 3,
+    "level": 46,
+    "baseLevel": 46,
+    "maxLevel": 51,
+    "cost": 325,
+    "cdMs": 6000,
+    "durationMs": 8000,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_MOD_DECREASE_SPEED",
+      "base": -50,
+      "baseLevel": 46,
+      "maxLevel": 51,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 355,
+      "ppl": 1.5,
+      "variance": 0.058309,
+      "coef": 0.386,
+      "baseLevel": 46,
+      "maxLevel": 51,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10473,
+    "rank": 4,
+    "level": 58,
+    "baseLevel": 58,
+    "maxLevel": 63,
+    "cost": 430,
+    "cdMs": 6000,
+    "durationMs": 8000,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_MOD_DECREASE_SPEED",
+      "base": -50,
+      "baseLevel": 58,
+      "maxLevel": 63,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 506,
+      "ppl": 1.8,
+      "variance": 0.056,
+      "coef": 0.386,
+      "baseLevel": 58,
+      "maxLevel": 63,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "lightningShield": [
+   {
+    "id": 324,
+    "rank": 1,
+    "level": 8,
+    "baseLevel": 8,
+    "cost": 45,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 8,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 325,
+    "rank": 2,
+    "level": 16,
+    "baseLevel": 16,
+    "cost": 80,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 16,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 905,
+    "rank": 3,
+    "level": 24,
+    "baseLevel": 24,
+    "cost": 125,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 24,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 945,
+    "rank": 4,
+    "level": 32,
+    "baseLevel": 32,
+    "cost": 180,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 32,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 8134,
+    "rank": 5,
+    "level": 40,
+    "baseLevel": 40,
+    "cost": 240,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 40,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10431,
+    "rank": 6,
+    "level": 48,
+    "baseLevel": 48,
+    "cost": 305,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 48,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10432,
+    "rank": 7,
+    "level": 56,
+    "baseLevel": 56,
+    "cost": 370,
+    "durationMs": 600000,
+    "icdMs": 3500,
+    "charges": 3,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_PROC_TRIGGER_SPELL",
+      "base": 1,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "lightningShieldTriggered": [
+   {
+    "id": 26364,
+    "rank": 1,
+    "level": 8,
+    "baseLevel": 8,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 13,
+      "coef": 0.267,
+      "baseLevel": 8,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26365,
+    "rank": 2,
+    "level": 16,
+    "baseLevel": 16,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 24,
+      "coef": 0.267,
+      "baseLevel": 16,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26366,
+    "rank": 3,
+    "level": 24,
+    "baseLevel": 24,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 40,
+      "coef": 0.267,
+      "baseLevel": 24,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26367,
+    "rank": 4,
+    "level": 32,
+    "baseLevel": 32,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 64,
+      "coef": 0.267,
+      "baseLevel": 32,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26369,
+    "rank": 5,
+    "level": 40,
+    "baseLevel": 40,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 96,
+      "coef": 0.267,
+      "baseLevel": 40,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26370,
+    "rank": 6,
+    "level": 48,
+    "baseLevel": 48,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 134,
+      "coef": 0.267,
+      "baseLevel": 48,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 26363,
+    "rank": 7,
+    "level": 56,
+    "baseLevel": 56,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 178,
+      "coef": 0.267,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "searingTotem": [
+   {
+    "id": 3599,
+    "rank": 1,
+    "level": 10,
+    "baseLevel": 10,
+    "cost": 25,
+    "durationMs": 30000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 10,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6363,
+    "rank": 2,
+    "level": 20,
+    "baseLevel": 20,
+    "cost": 45,
+    "durationMs": 35000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 20,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6364,
+    "rank": 3,
+    "level": 30,
+    "baseLevel": 30,
+    "cost": 75,
+    "durationMs": 40000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 30,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6365,
+    "rank": 4,
+    "level": 40,
+    "baseLevel": 40,
+    "cost": 110,
+    "durationMs": 45000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 40,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10437,
+    "rank": 5,
+    "level": 50,
+    "baseLevel": 50,
+    "cost": 145,
+    "durationMs": 50000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 50,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10438,
+    "rank": 6,
+    "level": 60,
+    "baseLevel": 60,
+    "cost": 170,
+    "durationMs": 55000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 60,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "searingTotemTriggered": [
+   {
+    "id": 3606,
+    "rank": 1,
+    "level": 10,
+    "baseLevel": 10,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 10,
+      "variance": 0.2,
+      "coef": 0.017,
+      "baseLevel": 10,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6350,
+    "rank": 2,
+    "level": 20,
+    "baseLevel": 20,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 15,
+      "variance": 0.266667,
+      "coef": 0.017,
+      "baseLevel": 20,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6351,
+    "rank": 3,
+    "level": 30,
+    "baseLevel": 30,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 22,
+      "variance": 0.272727,
+      "coef": 0.017,
+      "baseLevel": 30,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 6352,
+    "rank": 4,
+    "level": 40,
+    "baseLevel": 40,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 30,
+      "variance": 0.266667,
+      "coef": 0.017,
+      "baseLevel": 40,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10435,
+    "rank": 5,
+    "level": 50,
+    "baseLevel": 50,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 39,
+      "variance": 0.307692,
+      "coef": 0.017,
+      "baseLevel": 50,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10436,
+    "rank": 6,
+    "level": 60,
+    "baseLevel": 60,
+    "castMs": 2200,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 47,
+      "variance": 0.297872,
+      "coef": 0.017,
+      "baseLevel": 60,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "fireNova": [
+   {
+    "id": 408341,
+    "rank": 1,
+    "level": 12,
+    "baseLevel": 12,
+    "cost": 65,
+    "cdMs": 10000,
+    "effects": [
+     {
+      "type": "E_DUMMY",
+      "base": 5,
+      "baseLevel": 12,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408342,
+    "rank": 2,
+    "level": 22,
+    "baseLevel": 22,
+    "cost": 120,
+    "cdMs": 10000,
+    "effects": [
+     {
+      "type": "E_DUMMY",
+      "base": 5,
+      "baseLevel": 22,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408343,
+    "rank": 3,
+    "level": 32,
+    "baseLevel": 32,
+    "cost": 210,
+    "cdMs": 10000,
+    "effects": [
+     {
+      "type": "E_DUMMY",
+      "base": 5,
+      "baseLevel": 32,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408344,
+    "rank": 4,
+    "level": 42,
+    "baseLevel": 42,
+    "cost": 290,
+    "cdMs": 10000,
+    "effects": [
+     {
+      "type": "E_DUMMY",
+      "base": 5,
+      "baseLevel": 42,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408345,
+    "rank": 5,
+    "level": 52,
+    "baseLevel": 52,
+    "cost": 375,
+    "cdMs": 10000,
+    "effects": [
+     {
+      "type": "E_DUMMY",
+      "base": 5,
+      "baseLevel": 52,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "fireNovaTriggered": [
+   {
+    "id": 408423,
+    "rank": 1,
+    "level": 12,
+    "baseLevel": 12,
+    "maxLevel": 17,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 33,
+      "ppl": 0.4,
+      "variance": 0.153846,
+      "coef": 0.143,
+      "baseLevel": 12,
+      "maxLevel": 17,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408424,
+    "rank": 2,
+    "level": 22,
+    "baseLevel": 22,
+    "maxLevel": 27,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 55,
+      "ppl": 0.6,
+      "variance": 0.12844,
+      "coef": 0.143,
+      "baseLevel": 22,
+      "maxLevel": 27,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408426,
+    "rank": 3,
+    "level": 32,
+    "baseLevel": 32,
+    "maxLevel": 37,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 130,
+      "ppl": 0.9,
+      "variance": 0.122449,
+      "coef": 0.143,
+      "baseLevel": 32,
+      "maxLevel": 37,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408427,
+    "rank": 4,
+    "level": 42,
+    "baseLevel": 42,
+    "maxLevel": 47,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 179,
+      "ppl": 1.1,
+      "variance": 0.120401,
+      "coef": 0.143,
+      "baseLevel": 42,
+      "maxLevel": 47,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 408428,
+    "rank": 5,
+    "level": 52,
+    "baseLevel": 52,
+    "maxLevel": 57,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 239,
+      "ppl": 1.3,
+      "variance": 0.109785,
+      "coef": 0.143,
+      "baseLevel": 52,
+      "maxLevel": 57,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "magmaTotem": [
+   {
+    "id": 8190,
+    "rank": 1,
+    "level": 26,
+    "baseLevel": 26,
+    "cost": 230,
+    "durationMs": 20000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 26,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10585,
+    "rank": 2,
+    "level": 36,
+    "baseLevel": 36,
+    "cost": 360,
+    "durationMs": 20000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 36,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10586,
+    "rank": 3,
+    "level": 46,
+    "baseLevel": 46,
+    "cost": 500,
+    "durationMs": 20000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 46,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10587,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "cost": 650,
+    "durationMs": 20000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "magmaTotemTriggered": [
+   {
+    "id": 8187,
+    "rank": 1,
+    "level": 26,
+    "baseLevel": 26,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 20,
+      "coef": 0.033,
+      "baseLevel": 26,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10579,
+    "rank": 2,
+    "level": 36,
+    "baseLevel": 36,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 35,
+      "coef": 0.033,
+      "baseLevel": 36,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10580,
+    "rank": 3,
+    "level": 46,
+    "baseLevel": 46,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 52,
+      "coef": 0.033,
+      "baseLevel": 46,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10581,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "effects": [
+     {
+      "type": "E_SCHOOL_DAMAGE",
+      "base": 73,
+      "coef": 0.033,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "manaSpringTotem": [
+   {
+    "id": 5675,
+    "rank": 1,
+    "level": 26,
+    "baseLevel": 26,
+    "cost": 40,
+    "durationMs": 300000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 26,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10495,
+    "rank": 2,
+    "level": 36,
+    "baseLevel": 36,
+    "cost": 60,
+    "durationMs": 300000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 36,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10496,
+    "rank": 3,
+    "level": 46,
+    "baseLevel": 46,
+    "cost": 80,
+    "durationMs": 300000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 46,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10497,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "cost": 100,
+    "durationMs": 300000,
+    "effects": [
+     {
+      "type": "E_SUMMON",
+      "base": 5,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "manaSpringTriggered": [
+   {
+    "id": 5677,
+    "rank": 1,
+    "level": 26,
+    "baseLevel": 26,
+    "effects": [
+     {
+      "type": "E_APPLY_AREA_AURA_PARTY/A_PERIODIC_ENERGIZE",
+      "base": 4,
+      "periodMs": 2000,
+      "baseLevel": 26,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10491,
+    "rank": 2,
+    "level": 36,
+    "baseLevel": 36,
+    "effects": [
+     {
+      "type": "E_APPLY_AREA_AURA_PARTY/A_PERIODIC_ENERGIZE",
+      "base": 6,
+      "periodMs": 2000,
+      "baseLevel": 36,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10493,
+    "rank": 3,
+    "level": 46,
+    "baseLevel": 46,
+    "effects": [
+     {
+      "type": "E_APPLY_AREA_AURA_PARTY/A_PERIODIC_ENERGIZE",
+      "base": 8,
+      "periodMs": 2000,
+      "baseLevel": 46,
+      "chainAmp": 1
+     }
+    ]
+   },
+   {
+    "id": 10494,
+    "rank": 4,
+    "level": 56,
+    "baseLevel": 56,
+    "effects": [
+     {
+      "type": "E_APPLY_AREA_AURA_PARTY/A_PERIODIC_ENERGIZE",
+      "base": 10,
+      "periodMs": 2000,
+      "baseLevel": 56,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "lightningMastery": [
+   {
+    "id": 16166,
+    "rank": 1,
+    "level": 1,
+    "cdMs": 120000,
+    "durationMs": 15000,
+    "charges": 1,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_ADD_FLAT_MODIFIER",
+      "base": -500,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_ADD_PCT_MODIFIER",
+      "base": -100,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "elementalFocusTriggered": [
+   {
+    "id": 16246,
+    "rank": 1,
+    "level": 10,
+    "baseLevel": 10,
+    "durationMs": 15000,
+    "charges": 1,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_ADD_PCT_MODIFIER",
+      "base": -100,
+      "baseLevel": 10,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ],
+  "callOfThunder": [
+   {
+    "id": 16120,
+    "rank": 1,
+    "level": 60,
+    "baseLevel": 60,
+    "effects": [
+     {
+      "type": "E_APPLY_AURA/A_ADD_FLAT_MODIFIER",
+      "base": 5,
+      "coef": 1,
+      "baseLevel": 60,
+      "chainAmp": 1
+     },
+     {
+      "type": "E_APPLY_AURA/A_ADD_PCT_MODIFIER",
+      "base": -50,
+      "coef": 1,
+      "baseLevel": 60,
+      "chainAmp": 1
+     }
+    ]
+   }
+  ]
+ },
+ "talentCurves": {
+  "convection": [
+   [
+    -2,
+    -4,
+    -6,
+    -8,
+    -10
+   ]
+  ],
+  "concussion": [
+   [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  ],
+  "elementalDevastation": [
+   [
+    3,
+    6,
+    9
+   ]
+  ],
+  "reverberation": [
+   [
+    -200,
+    -400,
+    -600,
+    -800,
+    -1000
+   ]
+  ],
+  "elementalAlacrity": [
+   [
+    -170,
+    -330,
+    -500
+   ]
+  ],
+  "callOfFlame": [
+   [
+    5,
+    10,
+    15
+   ],
+   [
+    5,
+    10,
+    15
+   ],
+   [
+    3000,
+    6000,
+    9000
+   ]
+  ],
+  "trialByFire": [
+   [
+    10,
+    20
+   ],
+   [
+    -2000,
+    -4000
+   ],
+   [
+    10000,
+    20000
+   ]
+  ],
+  "eyeOfTheStorm": [
+   [
+    23,
+    47,
+    70
+   ]
+  ],
+  "lightningOverload": [
+   [
+    10,
+    20,
+    30
+   ]
+  ],
+  "elementalFury": [
+   [
+    20,
+    40,
+    60,
+    80,
+    100
+   ]
+  ],
+  "thunderingStrikes": [
+   [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  ],
+  "ancestralKnowledge": [
+   [
+    2,
+    4,
+    6,
+    8,
+    10
+   ]
+  ],
+  "tidalFocus": [
+   [
+    -1,
+    -2,
+    -3,
+    -4,
+    -5
+   ],
+   [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  ],
+  "mindfulness": [
+   [
+    17,
+    33,
+    50
+   ]
+  ],
+  "maelstromWeapon": [
+   [
+    -20,
+    -20,
+    -20,
+    -20,
+    -20
+   ],
+   [
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   [
+    5,
+    5,
+    5,
+    5,
+    5
+   ],
+   [
+    1,
+    3,
+    5,
+    7,
+    9
+   ],
+   [
+    3,
+    6,
+    9,
+    12,
+    15
+   ]
+  ],
+  "elementalWeapons": [
+   [
+    7,
+    13,
+    20
+   ],
+   [
+    5,
+    10,
+    15
+   ],
+   [
+    13,
+    27,
+    40
+   ]
+  ]
+ }
+}
